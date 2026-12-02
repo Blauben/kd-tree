@@ -22,8 +22,8 @@ namespace {
 
     // display name -> file prefix
     const std::array<std::pair<std::string, std::string>, 2> MESHES{{
-        {"ErosPolyhedron", "Eros"},
-        {"SpherePolyhedron", "sphere"},
+            {"ErosPolyhedron", "Eros"},
+            {"SpherePolyhedron", "sphere"},
     }};
 
     PolyhedralSource loadMesh(const std::string &filePrefix, const long sizeIndex) {

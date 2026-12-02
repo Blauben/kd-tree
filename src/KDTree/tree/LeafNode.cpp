@@ -28,12 +28,12 @@ namespace kdtree {
     }
 
     void LeafNode::convertPlaneEventsToGeometry() {
-        if (std::holds_alternative<PlaneEventVector>(_splitParam->boundObjects)) {
-            std::call_once(_convertedToObjects, [this] {
+        std::call_once(_convertedToObjects, [this] {
+            if (std::holds_alternative<PlaneEventVector>(_splitParam->boundObjects)) {
                 LOG_DEBUG("LeafNode: Converting PlaneEventVector to Geometry for nodeId " + std::to_string(this->nodeId));
                 _splitParam->boundObjects = convertEventsToGeometry(std::get<PlaneEventVector>(_splitParam->boundObjects));
-            });
-        }
+            }
+        });
     }
 
     std::vector<std::pair<size_t, Vertex>> LeafNode::getContainedParticles() {
