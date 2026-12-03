@@ -147,6 +147,15 @@ build() {
 }
 
 # runs the missing results, finished ones are skipped
+# GDB=1 needs gdb on the compute node, which isn't there by default -> try the module,
+# and bail before the build instead of after it
+need_gdb() {
+    [[ "${GDB:-0}" == 1 ]] || return 0
+    command -v gdb >/dev/null 2>&1 || { command -v module >/dev/null 2>&1 && module load "${GDB_MODULE:-gdb}" || true; }
+    command -v gdb >/dev/null 2>&1 || { echo "error: GDB=1 but no gdb found (tried module '${GDB_MODULE:-gdb}', set GDB_MODULE)" >&2; exit 1; }
+    log "using $(gdb --version | head -n1)"
+}
+
 run() {
     # same thread handling as slurm_benchmark.sh: no inherited OMP_NUM_THREADS, no pinning
     export OMP_NUM_THREADS="${BENCH_THREADS:-${SLURM_CPUS_ON_NODE:-$(cpu_count)}}"
@@ -194,7 +203,7 @@ status() {
 }
 
 case "${1:-}" in
-    ""|run) load_modules "$MODULES"; build; run ;;
+    ""|run) load_modules "$MODULES"; need_gdb; build; run ;;
     setup) load_modules "$SETUP_MODULES"; checkout; configure ;;
     status) status ;;
     *)
