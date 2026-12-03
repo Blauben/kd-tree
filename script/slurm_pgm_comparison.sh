@@ -23,6 +23,7 @@
 #                                           # rerun after a timeout to continue with the missing ones
 #   script/slurm_pgm_comparison.sh status   # show which results are done
 #   sbatch --export=BENCH_THREADS=56 script/slurm_pgm_comparison.sh   # other thread count, default is all allocated cpus
+#   sbatch --export=GDB=1 script/slurm_pgm_comparison.sh   # run under gdb, backtrace of all threads on a crash
 #
 # Without slurm (laptop, workstation) just call it directly, the #SBATCH lines are plain comments then:
 #   script/slurm_pgm_comparison.sh setup && script/slurm_pgm_comparison.sh run
@@ -162,8 +163,11 @@ run() {
             [[ -x "$bin" ]] || { echo "error: $v/$b build is missing" >&2; exit 1; }
             [[ -s "$out" ]] && continue
             log "$v/$b"
+            # GDB=1 runs it under gdb, so a crash leaves a backtrace of all threads in the .out
+            local wrap=()
+            [[ "${GDB:-0}" == 1 ]] && wrap=(gdb -q -batch -return-child-result -ex run -ex "thread apply all bt 25" --args)
             # .part first so a job killed mid-run doesn't leave a broken json around
-            "$bin" \
+            "${wrap[@]}" "$bin" \
                 --benchmark_filter="$FILTER" \
                 --benchmark_repetitions="$REPETITIONS" \
                 --benchmark_out="$out.part" \
@@ -193,5 +197,11 @@ case "${1:-}" in
     ""|run) load_modules "$MODULES"; build; run ;;
     setup) load_modules "$SETUP_MODULES"; checkout; configure ;;
     status) status ;;
-    *) sed -n '/^# Usage:/,/^$/p' "$0"; exit 1 ;;
+    *)
+        # say what was wrong, otherwise a typo'd sbatch line just dumps the usage into the .out
+        echo "error: unknown command '$1' (args: $*)" >&2
+        # classic: sbatch script.sh --time ... hands --time to the script, not to sbatch
+        [[ "$1" == -* ]] && echo "hint: sbatch options go before the script, e.g. sbatch $1 ... script/slurm_pgm_comparison.sh" >&2
+        sed -n '/^# Usage:/,/^$/p' "$0" >&2
+        exit 1 ;;
 esac
