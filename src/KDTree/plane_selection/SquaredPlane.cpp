@@ -63,9 +63,10 @@ namespace kdtree {
 
         //per-chunk buffers instead of per-thread ones, so it doesn't matter which thread runs which chunk.
         //prebuildTree() calls us from inside its omp parallel/task tree, where a nested parallel for would
-        //just get a team of 1 -> process serially there, the tree-build tasks already keep the team busy.
+        //just get a team of 1 -> use a taskloop there instead, so idle threads of the outer team can help.
+        //matters near the top of the tree where there are fewer build tasks than threads.
         const bool nested = omp_in_parallel();
-        const int teamSize = nested ? 1 : omp_get_max_threads();
+        const int teamSize = nested ? omp_get_num_threads() : omp_get_max_threads();
         //a few chunks per thread for load balancing, but not more than the work is worth
         const std::ptrdiff_t chunkCount = std::clamp<std::ptrdiff_t>(
                 vertexCount / static_cast<std::ptrdiff_t>(constants::SQUARED_PLANE_PARALLEL_THRESHOLD),
@@ -84,9 +85,14 @@ namespace kdtree {
         };
 
         if (nested) {
+            //one task per chunk instead of taskloop, MSVC's /openmp:llvm only does OpenMP 3.x and has no taskloop.
+            //default(shared) since locals of the enclosing task would be firstprivate otherwise.
+            //chunks spawn no child tasks, so taskwait is enough to know they're all done
             for (std::ptrdiff_t chunk = 0; chunk < chunkCount; ++chunk) {
+#pragma omp task default(shared) firstprivate(chunk)
                 processChunk(chunk);
             }
+#pragma omp taskwait
         } else {
             const int signedChunkCount = static_cast<int>(chunkCount);
 #pragma omp parallel for schedule(dynamic)

@@ -68,6 +68,9 @@ set(MESH_SCALE_SCRIPT "${KD_TREE_SOURCE_DIR}/script/scale_mesh.py")
 # command's steps, so creating it as one of those steps is too late.
 file(MAKE_DIRECTORY "${SCALED_MESH_DIR}")
 
+# Ninja-only pool limiting scale_mesh.py to one run at a time; other generators just ignore it
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS kd_tree_mesh_gen=1)
+
 add_custom_target(scale_test_meshes
         COMMENT "Generating scaled benchmark meshes for tests via scale_mesh.py"
 )
@@ -110,6 +113,8 @@ function(kd_tree_add_scaled_mesh_target mesh_name mesh_file_format)
             COMMAND ${MESH_SCALING_PYTHON_EXECUTABLE} "${MESH_SCALE_SCRIPT}" ${script_args} --face-amounts ${KD_TREE_SCALED_MESH_AMOUNTS}
             WORKING_DIRECTORY "${SCALED_MESH_DIR}"
             DEPENDS ${source_file_paths} "${MESH_SCALE_SCRIPT}"
+            # one run peaks at ~5 GB, so don't let ninja start all of them at once (bad_alloc otherwise)
+            JOB_POOL kd_tree_mesh_gen
             COMMENT "Generating scaled meshes for ${mesh_name} via scale_mesh.py"
             VERBATIM
     )
