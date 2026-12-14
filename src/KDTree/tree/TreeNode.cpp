@@ -5,7 +5,7 @@
 
 namespace kdtree {
     TreeNode::TreeNode(const SplitParam &splitParam, const size_t nodeId)
-        : nodeId{nodeId}, _splitParam{std::make_unique<SplitParam>(splitParam)} {
+        : nodeId{nodeId}, depth{splitParam.depth}, _splitParam{std::make_unique<SplitParam>(splitParam)} {
         if (KD_TREE_LOGGING_LEVEL == "DEBUG") {
             //debugging output to trace specific geometry objects through the tree
             const auto &bound = std::get<ObjectIndexVector>(this->_splitParam->boundObjects);
@@ -17,6 +17,7 @@ namespace kdtree {
 
     TreeNode::TreeNode(TreeNode &&other) noexcept {
         nodeId = other.nodeId;
+        depth = other.depth;
         this->_splitParam = std::move(other._splitParam);
         other.nodeId = SIZE_MAX;// sentinel: "I am moved-from"
     }
@@ -24,6 +25,7 @@ namespace kdtree {
     TreeNode &TreeNode::operator=(TreeNode &&other) noexcept {
         if (this != &other) {
             nodeId = other.nodeId;
+            depth = other.depth;
             _splitParam = std::move(other._splitParam);
             other.nodeId = SIZE_MAX;// sentinel: "I am moved-from"
         }

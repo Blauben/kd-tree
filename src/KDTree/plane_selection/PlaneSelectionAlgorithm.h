@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <limits>
@@ -105,15 +107,34 @@ namespace kdtree {
             }
 
             /**
-             * Whether a candidate should be rejected in favor of the currently stored best: either it's
-             * strictly worse, or it ties on cost but loses the axis-coordinate tie-break (used to
-             * consistently build the same KDTree by eliminating indeterministic behavior should the cost
-             * be equal - not important for functionality, but for testing purposes).
+             * The order all plane selection algorithms pick their plane by: lower cost wins, costs within
+             * {@link constants::COST_TIE_RELATIVE_TOLERANCE} count as a tie, which the lower axis coordinate and then
+             * the lower orientation break. The tolerance keeps the pick independent of float noise, otherwise two
+             * (near) equally good planes swap depending on rounding (event order, clipping, shifted vertices), which
+             * makes the tree differ between algorithms and between rebuilds.
+             * @return true if plane one with cost one should be preferred over plane two with cost two.
+             */
+            [[nodiscard]] static bool isPreferred(const Plane &planeOne, const double costOne, const Plane &planeTwo, const double costTwo) {
+                //finite check first, inf - x <= tol * inf would call anything a tie with the initial infinite cost
+                const bool tie = costOne == costTwo ||
+                                 (std::isfinite(costOne) && std::isfinite(costTwo) &&
+                                  std::abs(costOne - costTwo) <= constants::COST_TIE_RELATIVE_TOLERANCE * std::max(std::abs(costOne), std::abs(costTwo)));
+                if (!tie) {
+                    return costOne < costTwo;
+                }
+                if (planeOne.axisCoordinate != planeTwo.axisCoordinate) {
+                    return planeOne.axisCoordinate < planeTwo.axisCoordinate;
+                }
+                return static_cast<int>(planeOne.orientation) < static_cast<int>(planeTwo.orientation);
+            }
+
+            /**
+             * Whether a candidate should be rejected in favor of the currently stored best, see {@link isPreferred}.
              * @param candidatePlane The candidate split plane to evaluate.
              * @param candidateCost The cost of the candidate split plane.
              */
             [[nodiscard]] bool isWorseThanCurrent(const Plane &candidatePlane, const double candidateCost) const {
-                return (candidateCost == _cost && _optPlane.axisCoordinate < candidatePlane.axisCoordinate) || candidateCost > _cost;
+                return !isPreferred(candidatePlane, candidateCost, _optPlane, _cost);
             }
 
             /**
@@ -163,7 +184,7 @@ namespace kdtree {
                 * @return The OptimalPlane with the lesser cost.
              */
             friend OptimalPlane &planeWithLesserCost(OptimalPlane &one, OptimalPlane &two) {
-                if (one._cost < two._cost || (one._cost == two._cost && one._optPlane.axisCoordinate < two._optPlane.axisCoordinate)) {
+                if (isPreferred(one._optPlane, one._cost, two._optPlane, two._cost)) {
                     return one;
                 }
                 return two;

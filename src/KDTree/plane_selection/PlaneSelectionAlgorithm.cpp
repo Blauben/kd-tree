@@ -24,7 +24,16 @@ namespace kdtree {
         // shapesMax == 0) on almost every split, so the discount would apply nearly always instead of only
         // for genuine empty-space gaps, which previously produced a skewed tree by favoring splits that shave
         // off one particle at a time.
-        const double factor = !particleMode && (shapesMin == 0 || shapesMax == 0) ? 0.8 : 1;
+        // Also only if the empty side is a real slab of the box: a sliver between the box face and the closest shape
+        // cuts off nothing, but with the bonus it'd cost 0.8 * (TRAVERSE_STEP_COST + n) and beat not splitting (and often
+        // real splits too), wasting tree levels on pointless empty cuts. All slivers also tie on that cost, so the pick
+        // between them came down to float rounding.
+        const auto axis = static_cast<int>(plane.orientation);
+        const double extent = boundingBox.maxPoint[axis] - boundingBox.minPoint[axis];
+        const double emptyFraction = std::max(shapesMin == 0 ? plane.axisCoordinate - boundingBox.minPoint[axis] : 0.0,
+                                              shapesMax == 0 ? boundingBox.maxPoint[axis] - plane.axisCoordinate : 0.0) /
+                                     extent;
+        const double factor = !particleMode && emptyFraction >= constants::EMPTY_SPACE_BONUS_MIN_FRACTION ? 0.8 : 1;
         if (costLesser <= costGreater) {
             return {factor * costLesser, true};
         }

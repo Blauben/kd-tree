@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+#include <cstddef>
 #include <memory>
 #include <shared_mutex>
 #include <string>
@@ -20,6 +22,18 @@ namespace kdtree {
         std::vector<std::weak_ptr<LeafNode>> leafNodes{};
 
         std::shared_mutex leafNodeMutex{};
+
+        /**
+         * Next free node id of this tree. Atomic since children are built lazily, possibly from several threads at once.
+         */
+        std::atomic<size_t> nodeIdCounter{0};
+
+        /**
+         * Hands out a fresh node id, just counts up from 0.
+         */
+        size_t nextNodeId() {
+            return nodeIdCounter.fetch_add(1, std::memory_order_relaxed);
+        }
 
         /**
          * Register a weak_ptr to this LeafNode in the global leafNodes registry.

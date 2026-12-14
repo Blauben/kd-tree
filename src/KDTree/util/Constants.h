@@ -55,6 +55,16 @@ namespace kdtree::constants {
      */
     constexpr double EPSILON_NUMERICAL_TOLERANCE = 1e-9;
 
+    /**
+     * Maximum number of splits in a row on a path that leave the child on that path with all shapes of its parent,
+     * after that the child becomes a leaf. Such splits only shrink the box. Useful ones are empty space cuts: the SAH
+     * sweep only places planes on event coordinates, so an empty cut lands on the outermost event of one side and
+     * snaps that box face onto the geometry, after one per face (2 * DIMENSIONS) the box is tight.
+     * Without the cap the SAH (being scale invariant) happily keeps zooming into a vertex shared by a few triangles,
+     * alternating empty cuts and cuts that only peel off straddling shapes, until MAX_RECURSION_DEPTH. This constant is used to avoid infinite loops.
+     */
+    constexpr size_t MAX_CONSECUTIVE_NON_REDUCING_SPLITS = 2 * DIMENSIONS;
+
     // ============================================================================
     // Plane Selection Algorithm Constants
     // ============================================================================
@@ -68,6 +78,18 @@ namespace kdtree::constants {
      * Constant that describes the cost of intersecting a ray and a single object.
      */
     constexpr double SHAPE_INTERSECTION_COST = 1.0;
+    /**
+     * Minimum share of the node's extent along the split axis that the empty side of a split has to cover to get the
+     * SAH's empty space bonus. Keeps the bonus for cutting off real empty space, not for slivers between the box face
+     * and the closest shape (see PlaneSelectionAlgorithm::costForPlane).
+     */
+    constexpr double EMPTY_SPACE_BONUS_MIN_FRACTION = 0.05;
+    /**
+     * Relative difference below which two plane costs count as equal when picking the split plane, the tie is then
+     * broken by the lower axis coordinate (see OptimalPlane::isPreferred). Way above the float noise of the SAH sums,
+     * way below any real cost difference.
+     */
+    constexpr double COST_TIE_RELATIVE_TOLERANCE = 1e-12;
 
     /**
      * Threshold for the number of candidate vertices in a node below which SquaredPlane::findPlane

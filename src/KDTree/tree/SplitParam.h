@@ -49,6 +49,20 @@ namespace kdtree {
         const bool particleMode;
 
         /**
+         * Depth of the node built from these parameters, 0 for the root. Tracked explicitly since node ids are just
+         * handed out in creation order and say nothing about the depth.
+         */
+        size_t depth{0};
+
+        /**
+         * Number of splits in a row directly above the node built from these parameters that handed this path all
+         * shapes of the parent, i.e. only shrank the box (empty space cuts, or cuts where the other child got a subset
+         * of straddling shapes). Reset by every split that reduces the shapes on this path.
+         * See {@link constants::MAX_CONSECUTIVE_NON_REDUCING_SPLITS}.
+         */
+        size_t nonReducingSplitChain{0};
+
+        /**
          * Constructor that initializes all fields. Intended for the use with std::make_unique. See {@link SplitParam} fields for further information.
          *
          */

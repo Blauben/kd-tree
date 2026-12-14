@@ -135,12 +135,8 @@ namespace kdtree {
                                                                    shapeCounter.getMin(candidatePlane.orientation),
                                                                    shapeCounter.getMax(candidatePlane.orientation),
                                                                    shapeCounter.getPlanar(candidatePlane.orientation), optPlane.splitParam.particleMode);
-                // this condition exists to consistently build the same KDTree (choose plane with lower coordinate) by eliminating indeterministic behavior should the cost be equal.
-                // this is not important for functionality but for testing purposes
-                bool skipEvaluation = candidateCost == optPlane.getCost() && optPlane.getOptimalPlane().axisCoordinate < candidatePlane.axisCoordinate;
-                if (!skipEvaluation) {
-                    optPlane.evaluatePlane(candidatePlane, candidateCost, events, minSideChosen);
-                }
+                // ties are broken in evaluatePlane (see OptimalPlane::isPreferred), so the tree doesn't depend on float noise
+                optPlane.evaluatePlane(candidatePlane, candidateCost, events, minSideChosen);
                 //shift the plane to the next candidate and prepare next iteration
                 shapeCounter.updateMin(candidatePlane.orientation, p_planar, p_start);
                 shapeCounter.setPlanar(candidatePlane.orientation, 0);

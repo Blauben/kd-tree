@@ -66,6 +66,10 @@ namespace kdtree {
          * Contains the shape lists for the lesser and greater bounding boxes. {@link ObjectIndexVectors}
         */
         std::variant<ObjectIndexVectors<2>, PlaneEventVectors<2>> _shapeLists;
+        /**
+         * {@link SplitParam::nonReducingSplitChain} for the lesser and greater child.
+         */
+        std::array<size_t, 2> _childNonReducingChains;
 
         friend class PlaneIterator;
 
@@ -76,8 +80,10 @@ namespace kdtree {
  * @param plane The plane that splits this node's bounding box into two sub boxes. The child nodes are created based on these boxes.
  * @param shapeIndexLists Index sets of the shapes contained in the lesser and greater child nodes. {@link ObjectIndexVector}
  * @param nodeId Unique Id given by the TreeNodeFactory.
+ * @param childNonReducingChains {@link SplitParam::nonReducingSplitChain} handed to the lesser and greater child.
  */
-        SplitNode(const SplitParam &splitParam, const Plane &plane, std::variant<ObjectIndexVectors<2>, PlaneEventVectors<2>> &shapeIndexLists, size_t nodeId);
+        SplitNode(const SplitParam &splitParam, const Plane &plane, std::variant<ObjectIndexVectors<2>, PlaneEventVectors<2>> &shapeIndexLists, size_t nodeId,
+                  std::array<size_t, 2> childNonReducingChains = {0, 0});
 
         /**
          * Computes the child node decided by the given index (0 for lesser, 1 for greater) if not present already and returns it to the caller.

@@ -150,7 +150,7 @@ namespace kdtree {
 
     std::string LeafNode::toString() const {
         std::stringstream sstream{};
-        sstream << "LeafNode ID: " << this->nodeId << ", Depth: " << recursionDepth(this->nodeId) << std::endl;
+        sstream << "LeafNode ID: " << this->nodeId << ", Depth: " << this->depth << std::endl;
         return sstream.str();
     }
 

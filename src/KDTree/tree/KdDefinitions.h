@@ -111,12 +111,6 @@ namespace kdtree {
     template<size_t Number>
     using ObjectIndexVectors = std::array<std::unique_ptr<ObjectIndexVector>, Number>;
 
-    /**
-    * The distance to the tree's root from this node. Used to limit the depth and the size of the tree.
-    * @param nodeId The id of the node to determine the depth (distance to root node) of.
-    */
-    size_t recursionDepth(size_t nodeId);
-
     template<typename T>
     const Vertex &asVertex(const T &object) {
         if constexpr (std::is_same_v<T, VertexHandle>) {

@@ -3,9 +3,9 @@
 namespace kdtree {
     SplitNode::SplitNode(const SplitParam &splitParam, const Plane &plane,
                          std::variant<ObjectIndexVectors<2>, PlaneEventVectors<2>> &shapeIndexLists,
-                         const size_t nodeId)
+                         const size_t nodeId, const std::array<size_t, 2> childNonReducingChains)
         : TreeNode(splitParam, nodeId), _plane{plane}, _boundingBox{splitParam.boundingBox},
-          _shapeLists{std::move(shapeIndexLists)} {
+          _shapeLists{std::move(shapeIndexLists)}, _childNonReducingChains{childNonReducingChains} {
 
         LOG_DEBUG("SplitNode: Constructed with nodeId " + std::to_string(nodeId));
     }
@@ -30,7 +30,10 @@ namespace kdtree {
             childParam.splitDirection = static_cast<Direction>(
                     (static_cast<int>(childParam.splitDirection) + 1) % constants::DIMENSIONS);
             //increase the recursion depth of the direct child by 1
-            node = TreeNodeFactory::createTreeNode(childParam, 2 * nodeId + 1 + index);
+            childParam.depth = this->depth + 1;
+            //run of splits that didn't reduce this child's shapes, decided by the factory when it made this split
+            childParam.nonReducingSplitChain = _childNonReducingChains[index];
+            node = TreeNodeFactory::createTreeNode(childParam);
             //whichever call is the second to finish is guaranteed (via the atomic's acquire-release ordering) to see
             //the other call's writes, so it can safely free the now-unneeded splitParam exactly once.
             if (_builtChildCount.fetch_add(1, std::memory_order_acq_rel) == 1) {
@@ -95,7 +98,7 @@ namespace kdtree {
 
     std::string SplitNode::toString() const {
         std::stringstream sstream{};
-        sstream << "SplitNode ID:  " << this->nodeId << ", Depth: " << recursionDepth(this->nodeId) << ", Plane: " << this->_plane << std::endl;
+        sstream << "SplitNode ID:  " << this->nodeId << ", Depth: " << this->depth << ", Plane: " << this->_plane << std::endl;
         sstream << "Children; Lesser: " << (this->_lesser != nullptr ? std::to_string(this->_lesser->nodeId) : "None")
                 << "; Greater: " << (this->_greater != nullptr ? std::to_string(this->_greater->nodeId) : "None") << std::endl;
         if (this->_lesser != nullptr) {

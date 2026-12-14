@@ -23,8 +23,14 @@ namespace kdtree {
         /**
         * The current node's id. Follows the convention that the left child gets the id 2 * <current_id> + 1 and
         * the right child 2 * <currrent_id> + 2. Starts with 0 at the root node.
+        * Only unique up to depth 63, deeper ids overflow. Use {@link depth} for the depth instead.
          */
         size_t nodeId;
+
+        /**
+         * Depth of this node in the tree, 0 for the root.
+         */
+        size_t depth;
 
         /**
          * Converts the node to a string representation.

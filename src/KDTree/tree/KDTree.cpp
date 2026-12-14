@@ -76,6 +76,7 @@ namespace kdtree {
         this->_rootNodeCreated.store(false, std::memory_order_relaxed);//re-arm the lazy-build gate for the next getRootNode() call
         this->_rootNode.reset();                                       //reset the root node to allow rebuilding the tree
         nodeRegister.leafNodes.clear();
+        nodeRegister.nodeIdCounter.store(0, std::memory_order_relaxed);//fresh tree, fresh ids
         // since splitParam are moved once the previous tree is built, they have to regenerated here
         _splitParam = std::make_unique<SplitParam>(_geometryObjects, Box::getBoundingBox(*_vertices), Direction::X,
                                                    PlaneSelectionAlgorithmFactory::create(_algorithm), nodeRegister, _particleMode);
@@ -87,7 +88,7 @@ namespace kdtree {
             std::lock_guard lock(this->_rootNodeCreationMutex);
             if (!this->_rootNodeCreated.load(std::memory_order_relaxed)) {
                 LOG_DEBUG("KDTree: Root node is null, creating root node");
-                this->_rootNode = TreeNodeFactory::createTreeNode(*_splitParam, 0);
+                this->_rootNode = TreeNodeFactory::createTreeNode(*_splitParam);
                 this->_rootNodeCreated.store(true, std::memory_order_release);
             } else {
                 LOG_DEBUG("KDTree: Root node already created by another thread in the meantime, returning existing node");

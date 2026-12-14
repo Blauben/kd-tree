@@ -79,7 +79,7 @@ namespace {
 
         ++statistics.nodeCount;
 
-        const std::size_t depth = kdtree::recursionDepth(node->nodeId);
+        const std::size_t depth = node->depth;
         ++statistics.depthHistogram[depth];
         statistics.maxDepth = std::max(statistics.maxDepth, depth);
 
