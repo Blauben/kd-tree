@@ -55,6 +55,12 @@ namespace kdtree {
          */
         std::atomic<int> _builtChildCount{0};
         /**
+         * Raw pointers to the built children, published after the call_once. Lets the ray traversal skip call_once
+         * (TLS + pthread_once in libstdc++) and the shared_ptr refcount once a child exists. Ownership stays with
+         * _lesser/_greater.
+         */
+        std::array<std::atomic<TreeNode *>, 2> _childCache{};
+        /**
         * The plane splitting the two TreeNodes contained in this SplitNode
         */
         Plane _plane;
@@ -70,6 +76,10 @@ namespace kdtree {
          * {@link SplitParam::nonReducingSplitChain} for the lesser and greater child.
          */
         std::array<size_t, 2> _childNonReducingChains;
+        /**
+         * {@link SplitParam::knownObjectCount} for the lesser and greater child, counted by the factory anyway.
+         */
+        std::array<std::optional<size_t>, 2> _childObjectCounts;
 
         friend class PlaneIterator;
 
@@ -81,9 +91,10 @@ namespace kdtree {
  * @param shapeIndexLists Index sets of the shapes contained in the lesser and greater child nodes. {@link ObjectIndexVector}
  * @param nodeId Unique Id given by the TreeNodeFactory.
  * @param childNonReducingChains {@link SplitParam::nonReducingSplitChain} handed to the lesser and greater child.
+ * @param childObjectCounts {@link SplitParam::knownObjectCount} handed to the lesser and greater child, empty = count later.
  */
-        SplitNode(const SplitParam &splitParam, const Plane &plane, std::variant<ObjectIndexVectors<2>, PlaneEventVectors<2>> &shapeIndexLists, size_t nodeId,
-                  std::array<size_t, 2> childNonReducingChains = {0, 0});
+        SplitNode(SplitParam splitParam, const Plane &plane, std::variant<ObjectIndexVectors<2>, PlaneEventVectors<2>> &shapeIndexLists, size_t nodeId,
+                  std::array<size_t, 2> childNonReducingChains = {0, 0}, std::array<std::optional<size_t>, 2> childObjectCounts = {});
 
         /**
          * Computes the child node decided by the given index (0 for lesser, 1 for greater) if not present already and returns it to the caller.
@@ -91,6 +102,25 @@ namespace kdtree {
          * @return the built TreeNode.
         */
         std::shared_ptr<TreeNode> getChildNode(size_t index);
+
+        /**
+         * Same as {@link getChildNode}, but returns a non owning pointer and skips the call_once once the child exists.
+         * The caller has to keep the tree alive (e.g. by holding the root) while using it.
+         * @param index 0 for lesser, 1 for greater.
+         * @return the built TreeNode.
+         */
+        TreeNode *getChildNodeRaw(size_t index);
+
+        /**
+         * Decides which children's boxes are hit by the ray, without building or touching the children.
+         * @param origin The point where the ray originates from.
+         * @param ray Specifies the ray direction.
+         * @param inverseRay The inverse of the ray (1/ray).
+         * @param childIndices Filled with the hit child indices (0 lesser, 1 greater), in that order.
+         * @return how many entries of childIndices are valid (0 to 2).
+         */
+        [[nodiscard]] size_t childIndicesForIntersection(const Vertex &origin, const Vertex &ray, const Vertex &inverseRay,
+                                                         std::array<size_t, 2> &childIndices) const;
         /**
          * Gets the children of this node whose bounding boxes are hit by the ray.
          * @param origin The point where the ray originates from.

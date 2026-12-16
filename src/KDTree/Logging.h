@@ -13,20 +13,12 @@ namespace kdtree {
         const std::shared_ptr<spdlog::logger> _logger;
 
     public:
-        KDTreeLogger()
-            : _logger(spdlog::stdout_color_mt<spdlog::synchronous_factory>("KDTREE_LOGGER")) {
-            _logger->set_level(static_cast<spdlog::level::level_enum>(SPDLOG_ACTIVE_LEVEL));
-        }
+        KDTreeLogger();
 
-        [[nodiscard]] inline std::shared_ptr<spdlog::logger> getLogger() const {
-            return _logger;
-        }
+        [[nodiscard]] std::shared_ptr<spdlog::logger> getLogger() const;
 
         // function-local singleton: constructed on first use, avoids static-init order problems
-        static KDTreeLogger &defaultLogger() {
-            static KDTreeLogger instance;
-            return instance;
-        }
+        static KDTreeLogger &defaultLogger();
     };
 
     template<typename... Args>

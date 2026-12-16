@@ -551,11 +551,11 @@ namespace kdtree {
     TEST_F(KDTreeTest, LeafNodeRegisterTest) {
         const std::string meshPath{"resources/Eros_scaled-1000"};
         KDTree tree{meshPath + ".node", meshPath + ".face"};
-        ASSERT_TRUE(tree.nodeRegister.leafNodes.empty());
+        ASSERT_EQ(tree.nodeRegister.leafNodeCount(), 0u);
         tree.prebuildTree();
-        ASSERT_FALSE(tree.nodeRegister.leafNodes.empty());
+        ASSERT_GT(tree.nodeRegister.leafNodeCount(), 0u);
         tree.rebuildTree();
-        ASSERT_TRUE(tree.nodeRegister.leafNodes.empty());
+        ASSERT_EQ(tree.nodeRegister.leafNodeCount(), 0u);
     }
 
     /**

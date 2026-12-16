@@ -87,18 +87,7 @@ namespace kdtree {
      * @param direction The direction to return the normal vector for.
      * @return The normal vector.
      */
-    inline Vertex normal(const Direction direction) {
-        switch (direction) {
-            case Direction::X:
-                return {1, 0, 0};
-            case Direction::Y:
-                return {0, 1, 0};
-            case Direction::Z:
-                return {0, 0, 1};
-            default:
-                throw std::invalid_argument{"Unknown Direction enum value used during normal fetching."};
-        }
-    }
+    Vertex normal(Direction direction);
 
     /**
      * A set that stores indices of the object vector in the KDTree. This effectively corresponds to a set of shapes. For performance purposes a std::vector is used instead of a std::set.

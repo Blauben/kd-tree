@@ -16,7 +16,6 @@ namespace kdtree {
      * Generated when traversing the vector of shapes and building their candidate planes.
      */
     struct PlaneEvent {
-        PlaneEventType type;
         /**
          * The candidate plane suggested by the shape included in this struct.
          */
@@ -25,6 +24,7 @@ namespace kdtree {
          * The index of the shape that generated this candidate plane.
          */
         unsigned int objIndex;
+        PlaneEventType type;
 
         PlaneEvent(PlaneEventType type, Plane plane, unsigned objIndex);
 

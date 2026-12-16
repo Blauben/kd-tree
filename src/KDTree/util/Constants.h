@@ -97,7 +97,6 @@ namespace kdtree::constants {
      * the leaves), where the fixed cost of OMP dispatch - thread-team spin-up plus a heap-allocated
      * OptimalPlane and dedup set per thread - is not amortized by the small amount of work available.
      * Also sets the chunk count (vertexCount / threshold, capped at 4 * threads), so bigger values mean fewer chunks.
-     * Grid-searched over 1..1024 on Eros/67P meshes: 4 stays within ~13% of the best everywhere, 64 was up to 2.3x slower.
      */
     constexpr size_t SQUARED_PLANE_PARALLEL_THRESHOLD = 4;
 
@@ -119,10 +118,38 @@ namespace kdtree::constants {
 
     /**
      * Threshold for the number of objects in a leaf node above which the ray intersection tests run in parallel via thrust::device (i.e. the OpenMP backend).
-     * Below it a plain sequential loop is used, since starting a thread team costs ~17us (2 threads) to ~70us (20 threads) vs ~42ns per object sequentially.
-     * Grid-searched: parallel only wins from ~1024 (2-4 threads) to ~2048-4096 (20 threads) objects.
+     * Below it a plain sequential loop is used.
      */
     constexpr size_t LEAF_THRUST_PARALLEL_THRESHOLD = 2048;
+
+    /**
+     * Number of straddling shapes above which LogNPlane re-clips them for the child boxes in parallel via thrust::device.
+     * That's ~sqrt(n) shapes per node, so a handful for almost every node. Below the threshold it runs sequentially:
+     * when the tree is built lazily (from the query loop, outside any parallel region) every node would otherwise
+     * fork a full thread team for a few shapes, which made the lazy build slower than prebuildTree with more threads.
+     */
+    constexpr size_t CLIPPED_EVENTS_PARALLEL_THRESHOLD = 1024;
+
+    /**
+     * Number of shapes above which the initial PlaneEvent generation (clipping every shape to the node box) runs in
+     * parallel via thrust::device. In practice that's the root of the Log build, which runs before the parallel build
+     * starts and so is pure serial time in front of it. Deeper nodes already have events and never get here.
+     */
+    constexpr size_t EVENT_GENERATION_PARALLEL_THRESHOLD = 4096;
+
+    /**
+     * Depth from which prebuildTree builds a whole subtree serially inside one OpenMP task instead of spawning a task
+     * per node. 2^12 subtree tasks are plenty for any thread count, a task per node of a big mesh mostly congests
+     * the task queue.
+     */
+    constexpr size_t BUILD_TASK_DEPTH_CUTOFF = 12;
+
+    /**
+     * Number of shards (each with its own lock) the NodeRegister splits its leaf node list into. Every leaf registers
+     * itself while building, with a single lock the build threads mostly queued up there. Each thread sticks to one
+     * shard (handed out round-robin), so 16 keeps collisions rare up to ~16 threads without wasting memory per tree.
+     */
+    constexpr size_t LEAF_SHARD_COUNT = 16;
 
 
     // ============================================================================

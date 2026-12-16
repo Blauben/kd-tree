@@ -30,4 +30,11 @@ namespace kdtree::TreeNodeFactory {
         * @return A shared pointer to the new TreeNode.
          */
     std::shared_ptr<TreeNode> createTreeNode(const SplitParam &splitParam);
+
+    /**
+     * Same as above, but takes over splitParam (and its shape/event list) instead of copying it.
+     * @param splitParam Parameters for intersection testing and child node creation. {@link SplitParam}
+     * @return A shared pointer to the new TreeNode.
+     */
+    std::shared_ptr<TreeNode> createTreeNode(SplitParam &&splitParam);
 }// namespace kdtree::TreeNodeFactory

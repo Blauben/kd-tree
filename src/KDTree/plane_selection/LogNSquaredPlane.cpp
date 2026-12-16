@@ -24,7 +24,7 @@ namespace kdtree {
 
     void LogNSquaredPlane::findPlaneForSingleDimension(OptimalPlaneLogNSquared &optPlane) {
         const auto events = std::make_shared<PlaneEventVector>(generatePlaneEventsFromGeometry(optPlane.splitParam, {optPlane.splitParam.splitDirection}));
-        ShapeCounter shapeCounter{1, {0, countGeometryObjects(optPlane.splitParam.boundObjects), 0}};
+        ShapeCounter shapeCounter{1, {0, optPlane.splitParam.objectCount(), 0}};
         traversePlaneEvents(optPlane, events, shapeCounter);
     }
 

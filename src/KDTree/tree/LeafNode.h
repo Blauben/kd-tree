@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <iosfwd>
 #include <memory>
@@ -41,7 +42,7 @@ namespace kdtree {
          * @param splitParam Parameters produced during the split that resulted in the creation of this node.
          * @param nodeId Unique Id given by the TreeNodeFactory.
          */
-        explicit LeafNode(const SplitParam &splitParam, size_t nodeId);
+        explicit LeafNode(SplitParam splitParam, size_t nodeId);
         LeafNode(const LeafNode &) = delete;
         LeafNode &operator=(const LeafNode &) = delete;
         LeafNode(LeafNode &&) noexcept = delete;
@@ -112,5 +113,10 @@ namespace kdtree {
          * Flags set when _splitParam boundObjects are converted from PlaneEvents to shapes
          */
         std::once_flag _convertedToObjects;
+
+        /**
+         * Set once the conversion above is done, so every later ray skips the call_once.
+         */
+        std::atomic<bool> _converted{false};
     };
 }// namespace kdtree

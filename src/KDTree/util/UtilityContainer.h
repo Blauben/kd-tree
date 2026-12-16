@@ -15,6 +15,8 @@
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <iterator>
+#include <memory>
 #include <numeric>
 #include <set>
 #include <string>
@@ -485,27 +487,78 @@ namespace kdtree::util {
     namespace detail {
 
         /**
-         * Task parallel merge sort. Halves get sorted in separate OpenMP tasks and merged afterwards.
+         * Stable task parallel merge of two sorted ranges into out (same result as std::merge, ties take a first).
+         * Splits at the middle of the bigger range and binary searches the matching spot in the other one.
+         * @param cutoff merges up to this many elements run serially with std::merge
+         */
+        template<typename InIt, typename OutIt>
+        void parallelMergeTasks(InIt a0, InIt a1, InIt b0, InIt b1, OutIt out, size_t cutoff) {
+            const auto na = static_cast<size_t>(std::distance(a0, a1));
+            const auto nb = static_cast<size_t>(std::distance(b0, b1));
+            if (na + nb <= cutoff) {
+                std::merge(a0, a1, b0, b1, out);
+                return;
+            }
+            InIt am;
+            InIt bm;
+            //equal elements: a ones stay left of b ones on both branches, so it's stable
+            if (na >= nb) {
+                am = a0 + na / 2;
+                bm = std::lower_bound(b0, b1, *am);
+            } else {
+                bm = b0 + nb / 2;
+                am = std::upper_bound(a0, a1, *bm);
+            }
+            OutIt outMid = out + std::distance(a0, am) + std::distance(b0, bm);
+#pragma omp task default(none) firstprivate(a0, am, b0, bm, out, cutoff)
+            parallelMergeTasks(a0, am, b0, bm, out, cutoff);
+            parallelMergeTasks(am, a1, bm, b1, outMid, cutoff);
+#pragma omp taskwait
+        }
+
+        /**
+         * Task parallel merge sort. Halves get sorted in separate OpenMP tasks and merged afterwards, the merge
+         * is parallel as well (the old serial inplace_merge of the whole range was most of the critical path).
+         * Ping-pongs between the range and buf, so nothing gets copied back.
          * Must be called from inside a parallel region to actually run in parallel.
          * @tparam It random access iterator
+         * @tparam BufIt random access iterator into a buffer as big as the range
          * @param first begin of the range
          * @param last end of the range
+         * @param buf begin of the buffer slot belonging to first
+         * @param toBuf whether the sorted result has to end up in buf instead of the range
          * @param cutoff ranges up to this size are sorted serially with std::sort
          */
-        template<typename It>
-        void parallelSortTasks(It first, It last, size_t cutoff) {
+        template<typename It, typename BufIt>
+        void parallelSortTasks(It first, It last, BufIt buf, bool toBuf, size_t cutoff) {
             const auto n = static_cast<size_t>(std::distance(first, last));
             if (n <= cutoff) {
                 std::sort(first, last);
+                if (toBuf) {
+                    std::copy(first, last, buf);
+                }
                 return;
             }
-            It mid = first + n / 2;
-            //one half as task, the other one on this thread so it doesn't idle
-#pragma omp task default(none) firstprivate(first, mid, cutoff)
-            parallelSortTasks(first, mid, cutoff);
-            parallelSortTasks(mid, last, cutoff);
+            const size_t half = n / 2;
+            //halves land on the other side, then get merged into the side we want
+#pragma omp task default(none) firstprivate(first, half, buf, toBuf, cutoff)
+            parallelSortTasks(first, first + half, buf, !toBuf, cutoff);
+            parallelSortTasks(first + half, last, buf + half, !toBuf, cutoff);
 #pragma omp taskwait
-            std::inplace_merge(first, mid, last);
+            if (toBuf) {
+                parallelMergeTasks(first, first + half, first + half, last, buf, cutoff);
+            } else {
+                parallelMergeTasks(buf, buf + half, buf + half, buf + n, first, cutoff);
+            }
+        }
+
+        template<typename It>
+        void parallelSortTasks(It first, It last, size_t cutoff) {
+            using T = typename std::iterator_traits<It>::value_type;
+            const auto n = static_cast<size_t>(std::distance(first, last));
+            //uninitialized on purpose, every slot gets written before it is read
+            const auto buf = std::make_unique_for_overwrite<T[]>(n);
+            parallelSortTasks(first, last, buf.get(), false, cutoff);
         }
 
     }// namespace detail

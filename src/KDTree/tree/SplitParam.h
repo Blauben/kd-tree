@@ -7,6 +7,8 @@
 
 #include "KDTree/tree/KdDefinitions.h"
 
+#include <optional>
+
 namespace kdtree {
     //forward declaration
     class PlaneSelectionAlgorithm;
@@ -36,7 +38,9 @@ namespace kdtree {
         /**
          * The algorithm used to create new child TreeNodes after splitting the parent.
          */
-        const std::shared_ptr<PlaneSelectionAlgorithm> planeSelectionStrategy;
+        //not const on purpose: a const shared_ptr can't be moved, so every SplitParam move bumped the one refcount
+        //all nodes share. with many build threads that cache line ping-pongs like crazy
+        std::shared_ptr<PlaneSelectionAlgorithm> planeSelectionStrategy;
 
         /**
          * The NodeRegister object located in the KDTree that is used to register and track node behavior throughout the tree.
@@ -63,27 +67,32 @@ namespace kdtree {
         size_t nonReducingSplitChain{0};
 
         /**
+         * Number of distinct objects in boundObjects, if somebody already counted them. For PlaneEvents counting is a
+         * full pass over the list, and the parent factory, the node's factory and findPlane all needed it.
+         * Has to match boundObjects, so reset it when swapping in a different object set.
+         */
+        std::optional<size_t> knownObjectCount{};
+
+        /**
+         * Number of distinct objects in boundObjects, the cached one if known. See {@link knownObjectCount}.
+         */
+        [[nodiscard]] size_t objectCount() const;
+
+        /**
          * Constructor that initializes all fields. Intended for the use with std::make_unique. See {@link SplitParam} fields for further information.
          *
          */
         SplitParam(const std::vector<GeometryObject> &geometryObjects, const Box &boundingBox,
                    const Direction splitDirection,
-                   const std::shared_ptr<PlaneSelectionAlgorithm> &planeSelectionStrategy, NodeRegister &nodeRegister, const bool particleMode)
-            : geometryObjects{geometryObjects}, boundObjects{ObjectIndexVector(geometryObjects.size())}, boundingBox{boundingBox},
-              splitDirection{splitDirection}, planeSelectionStrategy{planeSelectionStrategy}, nodeRegister{nodeRegister}, particleMode{particleMode} {
-            auto &indexList = std::get<ObjectIndexVector>(boundObjects);
-            std::iota(indexList.begin(), indexList.end(), 0);
-        }
+                   const std::shared_ptr<PlaneSelectionAlgorithm> &planeSelectionStrategy, NodeRegister &nodeRegister, bool particleMode);
 
         /**
-         * Constructor manually initializing boundObjects, used for testing.
+         * Constructor manually initializing boundObjects, used for testing and for building child nodes
+         * (by value, so the child's shape list can be moved in instead of copied).
          */
         SplitParam(const std::vector<GeometryObject> &geometryObjects,
-                   const std::variant<ObjectIndexVector, PlaneEventVector> &boundObjects, const Box &boundingBox,
+                   std::variant<ObjectIndexVector, PlaneEventVector> boundObjects, const Box &boundingBox,
                    const Direction splitDirection,
-                   const std::shared_ptr<PlaneSelectionAlgorithm> &planeSelectionStrategy, NodeRegister &nodeRegister, const bool particleMode)
-            : geometryObjects{geometryObjects}, boundObjects{boundObjects}, boundingBox{boundingBox},
-              splitDirection{splitDirection}, planeSelectionStrategy{planeSelectionStrategy}, nodeRegister{nodeRegister}, particleMode{particleMode} {
-        }
+                   const std::shared_ptr<PlaneSelectionAlgorithm> &planeSelectionStrategy, NodeRegister &nodeRegister, bool particleMode);
     };
 }// namespace kdtree

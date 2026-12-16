@@ -11,8 +11,15 @@ namespace kdtree {
         //no locking, the sweep below is serial and optPlane is local. the locks were pure overhead and with
         OptimalPlaneLog optPlane{splitParam, geoSubsetCallback, /*useLocking=*/false};
         //generate the PlaneEvents or fetch them if already generated
-        const auto events = std::make_shared<PlaneEventVector>(generatePlaneEvents(splitParam));
-        ShapeCounter shapeCounter{3, {0, countGeometryObjects(splitParam.boundObjects), 0}};
+        std::shared_ptr<PlaneEventVector> events;
+        if (const auto *nodeEvents = std::get_if<PlaneEventVector>(&splitParam.boundObjects)) {
+            //borrow instead of copying the whole list per node: non owning alias, optPlane (the only other holder)
+            //dies at the end of this function and the events are only ever read
+            events = std::shared_ptr<PlaneEventVector>(std::shared_ptr<void>{}, const_cast<PlaneEventVector *>(nodeEvents));
+        } else {
+            events = std::make_shared<PlaneEventVector>(generatePlaneEvents(splitParam));
+        }
+        ShapeCounter shapeCounter{3, {0, splitParam.objectCount(), 0}};
         traversePlaneEvents(optPlane, events, shapeCounter);
         //generate the shape index lists for the child bounding boxes and return them along with the optimal plane and the plane's cost.
         return {optPlane.getOptimalPlane(), optPlane.getCost(), optPlane.getPointsSplit()};
@@ -144,14 +151,19 @@ namespace kdtree {
         std::atomic_long minIndex{0};
         std::atomic_long maxIndex{0};
         //create new events for each shape in both sub boxes
-        thrust::for_each(thrust::device, begin_it, end_it,
-                         [&minBox, maxBox, &minEvents, &maxEvents, &createPlaneEvents, &minIndex, &maxIndex](
-                                 const auto &indexAndTriplet) {
-                             const auto &[index, vertexTriplet] = indexAndTriplet;
-                             //reserve slots of 6 for the threads using the atomic counters. Size fits because of earlier resize
-                             createPlaneEvents(vertexTriplet, minBox, index, minEvents.begin() + minIndex++ * 6);
-                             createPlaneEvents(vertexTriplet, maxBox, index, maxEvents.begin() + maxIndex++ * 6);
-                         });
+        const auto clipShape = [&minBox, maxBox, &minEvents, &maxEvents, &createPlaneEvents, &minIndex, &maxIndex](
+                                       const auto &indexAndTriplet) {
+            const auto &[index, vertexTriplet] = indexAndTriplet;
+            //reserve slots of 6 for the threads using the atomic counters. Size fits because of earlier resize
+            createPlaneEvents(vertexTriplet, minBox, index, minEvents.begin() + minIndex++ * 6);
+            createPlaneEvents(vertexTriplet, maxBox, index, maxEvents.begin() + maxIndex++ * 6);
+        };
+        //usually only a few shapes straddle, a thread team per node costs way more than that (see the constant)
+        if (geoIndices.size() > constants::CLIPPED_EVENTS_PARALLEL_THRESHOLD) {
+            thrust::for_each(thrust::device, begin_it, end_it, clipShape);
+        } else {
+            thrust::for_each(thrust::seq, begin_it, end_it, clipShape);
+        }
 
         //sort the lists for later merge sort integration
         std::sort(minEvents.begin(), minEvents.end());

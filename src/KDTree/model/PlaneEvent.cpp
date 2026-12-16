@@ -1,9 +1,30 @@
 #include "KDTree/model/PlaneEvent.h"
 
 namespace kdtree {
+    namespace {
+        //calls fn once per distinct objIndex, in first-seen order. flat per-thread marks instead of a fresh
+        //hash set per call (this runs ~3x per node while building), grown once and reset after use
+        template<typename Fn>
+        void forEachDistinctObject(const PlaneEventVector &eventList, Fn &&fn) {
+            thread_local std::vector<char> seen;
+            for (const auto &event: eventList) {
+                if (event.objIndex >= seen.size()) {
+                    seen.resize(std::max<size_t>(event.objIndex + 1, 2 * seen.size()), 0);
+                }
+                if (!seen[event.objIndex]) {
+                    seen[event.objIndex] = 1;
+                    fn(static_cast<size_t>(event.objIndex));
+                }
+            }
+            //reset only what we touched
+            for (const auto &event: eventList) {
+                seen[event.objIndex] = 0;
+            }
+        }
+    }// namespace
 
     PlaneEvent::PlaneEvent(const PlaneEventType type, const Plane plane, const unsigned objIndex)
-        : type{type}, plane{plane}, objIndex{objIndex} {
+        : plane{plane}, objIndex{objIndex}, type{type} {
     }
 
     bool PlaneEvent::operator<(const PlaneEvent &other) const {
@@ -27,16 +48,10 @@ namespace kdtree {
         const auto &eventList{std::get<PlaneEventVector>(events)};
         ObjectIndexVector shapes{};
         shapes.reserve(eventList.size());
-        //used to avoid duplication
-        std::unordered_set<size_t> processedGeometry{};
-        auto insertIfAbsent = [&shapes, &processedGeometry](const auto &planeEvent) {
-            const auto geometryIndex{planeEvent.objIndex};
-            if (!processedGeometry.contains(geometryIndex)) {
-                processedGeometry.insert(geometryIndex);
-                shapes.push_back(geometryIndex);
-            }
-        };
-        std::ranges::for_each(eventList, insertIfAbsent);
+        //used to avoid duplication, keeps first-seen order
+        forEachDistinctObject(eventList, [&shapes](const size_t geometryIndex) {
+            shapes.push_back(geometryIndex);
+        });
         shapes.shrink_to_fit();
         return shapes;
     }
@@ -48,14 +63,7 @@ namespace kdtree {
                                   },
                                   [](const PlaneEventVector &eventList) {
                                       size_t count{0};
-                                      std::unordered_set<size_t> processedGeometry{};
-                                      std::ranges::for_each(eventList,
-                                                            [&processedGeometry, &count](const auto &planeEvent) {
-                                                                if (!processedGeometry.contains(planeEvent.objIndex)) {
-                                                                    processedGeometry.insert(planeEvent.objIndex);
-                                                                    count++;
-                                                                }
-                                                            });
+                                      forEachDistinctObject(eventList, [&count](size_t) { ++count; });
                                       return count;
                                   }},
                           geometry);

@@ -39,6 +39,12 @@ namespace kdtree {
         [[nodiscard]] virtual std::string toString() const = 0;
 
         /**
+         * Whether this is a LeafNode (otherwise a SplitNode). Plain flag so the ray traversal can static_cast
+         * instead of paying for dynamic_pointer_cast on every node.
+         */
+        [[nodiscard]] bool isLeaf() const;
+
+        /**
          * Overloads the output stream operator for TreeNode.
          * @param os The output stream.
          * @param node The TreeNode to be printed.
@@ -50,7 +56,11 @@ namespace kdtree {
         /**
         * Protected constructor intended only for child classes. Please use {@link TreeNodeFactory} instead.
         */
-        explicit TreeNode(const SplitParam &splitParam, size_t nodeId);
+        explicit TreeNode(SplitParam splitParam, size_t nodeId, bool isLeaf);
+        /**
+         * See {@link isLeaf}.
+         */
+        bool _isLeaf;
         /**
         * Stores parameters required for building child nodes lazily. Gets freed if the Node is an inner node and after both children are built.
         */

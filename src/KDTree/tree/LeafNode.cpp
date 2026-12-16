@@ -1,8 +1,8 @@
 #include "KDTree/tree/LeafNode.h"
 
 namespace kdtree {
-    LeafNode::LeafNode(const SplitParam &splitParam, const size_t nodeId)
-        : TreeNode(splitParam, nodeId) {
+    LeafNode::LeafNode(SplitParam splitParam, const size_t nodeId)
+        : TreeNode(std::move(splitParam), nodeId, true) {
         LOG_DEBUG("LeafNode: Constructed with nodeId " + std::to_string(nodeId));
     }
 
@@ -28,11 +28,16 @@ namespace kdtree {
     }
 
     void LeafNode::convertPlaneEventsToGeometry() {
+        //hot path: called for every ray hitting this leaf, call_once isn't free
+        if (_converted.load(std::memory_order_acquire)) {
+            return;
+        }
         std::call_once(_convertedToObjects, [this] {
             if (std::holds_alternative<PlaneEventVector>(_splitParam->boundObjects)) {
                 LOG_DEBUG("LeafNode: Converting PlaneEventVector to Geometry for nodeId " + std::to_string(this->nodeId));
                 _splitParam->boundObjects = convertEventsToGeometry(std::get<PlaneEventVector>(_splitParam->boundObjects));
             }
+            _converted.store(true, std::memory_order_release);
         });
     }
 
