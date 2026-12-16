@@ -50,18 +50,17 @@ namespace kdtree {
             Vertex minPoint;
             Vertex maxPoint;
             size_t objIndex;
-            std::array<bool, 3> isPlanarInDirection;
+            std::array<bool, constants::DIMENSIONS> isPlanarInDirection;
         };
 
         const bool parallel = boundShapes.size() > constants::EVENT_GENERATION_PARALLEL_THRESHOLD;
 
         // Generate clipped results for each shape
         thrust::host_vector<ClipResult> clippedResults(boundShapes.size());
-        const auto clipShape = [&splitParam, &directions](const auto &indexAndVertices) {
-            const auto [index, vertices] = indexAndVertices;
-            const auto clippedVertices = splitParam.boundingBox.clipToVoxel(vertices);
-            const auto [minPoint, maxPoint] = Box::getBoundingBox<std::vector<Vertex>>(clippedVertices);
-            std::array<bool, 3> isPlanarInDirection{};
+        const auto clipShape = [&splitParam, &directions](const auto &indexAndObject) {
+            const auto [index, object] = indexAndObject;
+            const auto [minPoint, maxPoint] = splitParam.boundingBox.clippedBoundingBox(*object);
+            std::array<bool, constants::DIMENSIONS> isPlanarInDirection{};
             for (const auto direction: directions) {
                 isPlanarInDirection[static_cast<size_t>(direction)] = minPoint[static_cast<size_t>(direction)] == maxPoint[static_cast<size_t>(direction)];
             }

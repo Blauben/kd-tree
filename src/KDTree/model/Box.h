@@ -4,6 +4,8 @@
 #include "KDTree/model/Plane.h"
 #include "KDTree/tree/KdDefinitions.h"
 
+#include <array>
+#include <cstddef>
 #include <ranges>
 #include <stdexcept>
 
@@ -28,6 +30,32 @@ namespace kdtree {
          * @return Parameters t of the equation $ intersection_point = origin + t * ray $ for the entry and exit intersection points.
          */
         [[nodiscard]] std::pair<double, double> rayBoxIntersection(const Vertex &origin, const Vertex &inverseRay) const;
+
+        /**
+         * Ray parameter t where the ray crosses the plane of each box face, per axis for the min and the max face.
+         * A child box from {@link splitBox} only differs in one face (the split plane), so the ray traversal hands
+         * these down and swaps that one value instead of redoing all six faces per node.
+         */
+        struct RaySlabs {
+            Vertex tMin;
+            Vertex tMax;
+        };
+
+        /**
+         * The face crossings of a ray for this box, see {@link RaySlabs}.
+         * @param origin The origin of the ray.
+         * @param inverseRay The inverse ray direction vector.
+         * @return t per face.
+         */
+        [[nodiscard]] RaySlabs raySlabs(const Vertex &origin, const Vertex &inverseRay) const;
+
+        /**
+         * Entry and exit parameter from the face crossings, rayBoxIntersection(o, r) == rayEnterExit(raySlabs(o, r), r).
+         * @param slabs The face crossings.
+         * @param inverseRay The inverse ray direction vector of the same ray.
+         * @return Parameters t of the entry and exit intersection points.
+         */
+        [[nodiscard]] static std::pair<double, double> rayEnterExit(const RaySlabs &slabs, const Vertex &inverseRay);
 
         /**
         * Calculates the surface area of a box.
@@ -62,12 +90,64 @@ namespace kdtree {
         bool isVertexInBox(const Vertex &vertex, double tolerance) const;
 
         /**
-        * Takes points a number of vertices and clips them to this box. If all the points lie in the box no changes are made but if points lie outside of the box they are linearly interpolated onto the box.
+         * Corner points of a shape clipped to a box. Fixed capacity on the stack, a clipped shape can't grow past
+         * {@link constants::CLIPPED_POLYGON_CAPACITY} corners, so no heap allocation per clip.
+         */
+        class ClippedPolygon {
+        public:
+            using value_type = Vertex;
+
+            void push_back(const Vertex &vertex) {
+                //only reachable through float noise on degenerate shapes or shapes with too many corners
+                if (_count == _points.size()) {
+                    throw std::length_error("Clipped polygon exceeds CLIPPED_POLYGON_CAPACITY corners");
+                }
+                _points[_count++] = vertex;
+            }
+
+            void clear() {
+                _count = 0;
+            }
+
+            [[nodiscard]] size_t size() const {
+                return _count;
+            }
+
+            [[nodiscard]] bool empty() const {
+                return _count == 0;
+            }
+
+            const Vertex &operator[](const size_t index) const {
+                return _points[index];
+            }
+
+            [[nodiscard]] auto begin() const {
+                return _points.cbegin();
+            }
+
+            [[nodiscard]] auto end() const {
+                return _points.cbegin() + static_cast<std::ptrdiff_t>(_count);
+            }
+
+        private:
+            std::array<Vertex, constants::CLIPPED_POLYGON_CAPACITY> _points{};
+            size_t _count{0};
+        };
+
+        /**
+        * Takes the corners of a shape and clips them to this box. If all the points lie in the box no changes are made but if points lie outside of the box they are linearly interpolated onto the box.
         * Uses the Sutherland-Hodgman-Algorithm.
-        * @param points The corner points of the shape to be clipped.
+        * @param object The shape to be clipped. Must not have more than {@link constants::MAX_SHAPE_CORNERS} corners.
         * @return The new corner points of the clipped shape.
         */
-        [[nodiscard]] std::vector<Vertex> clipToVoxel(const std::vector<Vertex> &points) const;
+        [[nodiscard]] ClippedPolygon clipToVoxel(const GeometryObject &object) const;
+
+        /**
+         * Bounding box of the object clipped to this box, i.e. getBoundingBox(clipToVoxel(object)) without allocating.
+         * @param object The shape to be clipped.
+         * @return The bounding box of the clipped shape.
+         */
+        [[nodiscard]] Box clippedBoundingBox(const GeometryObject &object) const;
 
         explicit Box(const std::pair<Vertex, Vertex> &pair);
         Box();
@@ -83,6 +163,6 @@ namespace kdtree {
          * @param source The vertices to be transformed to lie on the inside of the plane.
          * @param dest The transformed vertices.
          */
-        static void clipToVoxelPlane(const Plane &plane, bool flipPlaneNormal, const std::vector<Vertex> &source, std::vector<Vertex> &dest);
+        static void clipToVoxelPlane(const Plane &plane, bool flipPlaneNormal, const ClippedPolygon &source, ClippedPolygon &dest);
     };
 }// namespace kdtree

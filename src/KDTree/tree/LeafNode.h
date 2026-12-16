@@ -65,6 +65,13 @@ namespace kdtree {
         void getIntersections(const Vertex &origin, const Vertex &ray, std::set<Vertex> &intersections);
 
         /**
+         * Whether this leaf holds no shapes at all. Fixed at construction, so it's safe to ask while other threads
+         * query the leaf.
+         * @return true if the leaf is empty.
+         */
+        [[nodiscard]] bool isEmpty() const;
+
+        /**
          * Returns the particles contained in this leaf node, each paired with its vertex index in the owning KDTree's vertex storage. Assumes the tree was built from single-vertex particle objects, e.g. via one of the particle-based {@link KDTree} constructors; behavior is undefined for shapes with more than one vertex (such as triangles).
          * @return a vector of (vertex index, vertex position) pairs for the particles contained in this leaf.
          */
@@ -105,18 +112,8 @@ namespace kdtree {
         static std::optional<Vertex> rayIntersectsPoint(const Vertex &rayOrigin, const Vertex &rayVector, const Vertex &center);
 
         /**
-         * Converts the PlaneEvents in the _splitParam->boundObjects to GeometryObjects. Should be called before performing intersection tests if the node was created with PlaneEvents instead of GeometryObjects, which is the case for deeper levels of the tree to save memory during construction. The conversion is done lazily to save time during tree construction, since it is only needed for leaf nodes that are actually used for intersection tests.
+         * No shapes in this leaf, set in the constructor.
          */
-        void convertPlaneEventsToGeometry();
-
-        /**
-         * Flags set when _splitParam boundObjects are converted from PlaneEvents to shapes
-         */
-        std::once_flag _convertedToObjects;
-
-        /**
-         * Set once the conversion above is done, so every later ray skips the call_once.
-         */
-        std::atomic<bool> _converted{false};
+        bool _empty;
     };
 }// namespace kdtree

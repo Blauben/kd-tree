@@ -60,7 +60,8 @@ namespace kdtree {
         /**
          * Classification of where a shape has area relative to a split plane.
          */
-        enum class Locale {
+        //one byte: it sits in a per shape lookup that gets hit at random, 4x smaller fits the cache way better
+        enum class Locale : uint8_t {
             MIN_ONLY,
             MAX_ONLY,
             BOTH

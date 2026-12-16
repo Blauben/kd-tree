@@ -78,4 +78,15 @@ namespace kdtree {
         }
         return false;
     }
+
+    void NodeRegister::forEachLeafNode(const std::function<void(LeafNode &)> &visitor) {
+        for (auto &shard: _leafShards) {
+            std::lock_guard lock(shard.mutex);
+            for (const auto &leafNodePtr: shard.leafNodes) {
+                if (const auto leafNode = leafNodePtr.lock()) {
+                    visitor(*leafNode);
+                }
+            }
+        }
+    }
 }// namespace kdtree

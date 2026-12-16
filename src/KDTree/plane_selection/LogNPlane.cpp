@@ -27,7 +27,7 @@ namespace kdtree {
 
     PlaneEventVector LogNPlane::generatePlaneEvents(const SplitParam &splitParam) {
         if (std::holds_alternative<ObjectIndexVector>(splitParam.boundObjects)) {
-            return generatePlaneEventsFromGeometry(splitParam, ALL_DIRECTIONS);
+            return generatePlaneEventsFromGeometry(splitParam, {ALL_DIRECTIONS.begin(), ALL_DIRECTIONS.end()});
         }
         return std::get<PlaneEventVector>(splitParam.boundObjects);
     }
@@ -47,8 +47,12 @@ namespace kdtree {
             processedIndices.resize(objectCount, 0);
         }
         classifyShapesRelativeToPlane(planeEvents, plane, minSide, geoClassification);
-        PlaneEventVector planeEventsMin{};
-        PlaneEventVector planeEventsMax{};
+        //per thread scratch for the partition, only lives until the merge below copies it into the real lists.
+        //nothing in here recurses into another node, so reusing them is fine
+        thread_local PlaneEventVector planeEventsMin{};
+        thread_local PlaneEventVector planeEventsMax{};
+        planeEventsMin.clear();
+        planeEventsMax.clear();
         ObjectIndexVector geoIndexBoth{};
         planeEventsMin.reserve(planeEvents.size() / 2);
         planeEventsMax.reserve(planeEvents.size() / 2);
@@ -63,7 +67,7 @@ namespace kdtree {
         };
 
         std::ranges::for_each(planeEvents,
-                              [&planeEventsMin, &planeEventsMax, &insertToBothIfAbsent](const auto &event) {
+                              [&insertToBothIfAbsent](const auto &event) {
                                   switch (geoClassification[event.objIndex]) {
                                       //shape of event only contributes to min side event can be added to side without clipping because no overlap with split plane
                                       case Locale::MIN_ONLY:
@@ -87,9 +91,16 @@ namespace kdtree {
         //generate new plane events for straddling shapes that were discarded previously
         auto [newMinEvents, newMaxEvents] = generatePlaneEventsForClippedShapes(splitParam, geoIndexBoth, plane);
         //merge the new events into the existing sorted lists and return
-        return {
+        PlaneEventVectors<2> result{
                 mergePlaneEventLists(planeEventsMin, newMinEvents),
                 mergePlaneEventLists(planeEventsMax, newMaxEvents)};
+        //don't sit on a top level sized buffer for the rest of the thread's life
+        for (PlaneEventVector *scratch: {&planeEventsMin, &planeEventsMax}) {
+            if (scratch->capacity() > constants::SCRATCH_EVENT_LIST_MAX_KEEP) {
+                PlaneEventVector{}.swap(*scratch);
+            }
+        }
+        return result;
     }
 
     void LogNPlane::classifyShapesRelativeToPlane(
@@ -126,12 +137,10 @@ namespace kdtree {
         maxEvents.resize(geoIndices.size() * 6);
 
         //lambda for creating PlaneEvents from a vertex triplet (shape) in one of the two sub boxes
-        const auto createPlaneEvents = [](const auto &vertices, const auto &boundingBox, const size_t geoIndex,
+        const auto createPlaneEvents = [](const GeometryObject &object, const Box &boundingBox, const size_t geoIndex,
                                           auto destIt) {
-            //clip to the voxel
-            auto clipped = boundingBox.clipToVoxel(vertices);
-            //create split plane anchor points using the bounding box
-            const auto [minPoint, maxPoint] = Box::getBoundingBox(clipped);
+            //clip to the voxel and create split plane anchor points using the bounding box
+            const auto [minPoint, maxPoint] = boundingBox.clippedBoundingBox(object);
             //associate parameters for PlaneEvent creation
             std::array<std::pair<const Vertex, PlaneEventType>, 2> planeEventParam{
                     std::make_pair(minPoint, PlaneEventType::starting),
@@ -152,11 +161,11 @@ namespace kdtree {
         std::atomic_long maxIndex{0};
         //create new events for each shape in both sub boxes
         const auto clipShape = [&minBox, maxBox, &minEvents, &maxEvents, &createPlaneEvents, &minIndex, &maxIndex](
-                                       const auto &indexAndTriplet) {
-            const auto &[index, vertexTriplet] = indexAndTriplet;
+                                       const auto &indexAndObject) {
+            const auto &[index, object] = indexAndObject;
             //reserve slots of 6 for the threads using the atomic counters. Size fits because of earlier resize
-            createPlaneEvents(vertexTriplet, minBox, index, minEvents.begin() + minIndex++ * 6);
-            createPlaneEvents(vertexTriplet, maxBox, index, maxEvents.begin() + maxIndex++ * 6);
+            createPlaneEvents(*object, minBox, index, minEvents.begin() + minIndex++ * 6);
+            createPlaneEvents(*object, maxBox, index, maxEvents.begin() + maxIndex++ * 6);
         };
         //usually only a few shapes straddle, a thread team per node costs way more than that (see the constant)
         if (geoIndices.size() > constants::CLIPPED_EVENTS_PARALLEL_THRESHOLD) {

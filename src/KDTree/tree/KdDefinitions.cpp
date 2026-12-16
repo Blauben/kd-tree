@@ -18,15 +18,12 @@ namespace kdtree {
     }
 
     Vertex normal(const Direction direction) {
-        switch (direction) {
-            case Direction::X:
-                return {1, 0, 0};
-            case Direction::Y:
-                return {0, 1, 0};
-            case Direction::Z:
-                return {0, 0, 1};
-            default:
-                throw std::invalid_argument{"Unknown Direction enum value used during normal fetching."};
+        const auto axis = static_cast<size_t>(direction);
+        if (axis >= constants::DIMENSIONS) {
+            throw std::invalid_argument{"Unknown Direction enum value used during normal fetching."};
         }
+        Vertex result{};
+        result[axis] = 1.0;
+        return result;
     }
 }// namespace kdtree

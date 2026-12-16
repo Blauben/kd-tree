@@ -249,7 +249,7 @@ namespace kdtree::util {
     }
 
     /**
-    * Returns the cross product of two cartesian vectors.
+    * Returns the cross product of two cartesian vectors. Only exists in 3D, hence the fixed size.
     * @tparam T a number
     * @param lhs left vector
     * @param rhs right vector
@@ -286,9 +286,13 @@ namespace kdtree::util {
     * @param rhs right vector
     * @return dot product
     */
-    template<typename T>
-    T dot(const std::array<T, 3> &lhs, const std::array<T, 3> &rhs) {
-        return lhs[0] * rhs[0] + lhs[1] * rhs[1] + lhs[2] * rhs[2];
+    template<typename T, size_t N>
+    T dot(const std::array<T, N> &lhs, const std::array<T, N> &rhs) {
+        T result{};
+        for (size_t i = 0; i < N; ++i) {
+            result += lhs[i] * rhs[i];
+        }
+        return result;
     }
 
     /**
@@ -463,7 +467,7 @@ namespace kdtree::util {
     * @return the findings formatted in a pair of new elements. E.g <(0,0,0) , (1,1,1)> if the container {(0,0,1), (1,1,0)} is passed.
     */
     template<Container C>
-    std::pair<typename C::value_type, typename C::value_type> findMinMaxCoordinates(C elements) {
+    std::pair<typename C::value_type, typename C::value_type> findMinMaxCoordinates(const C &elements) {
         using ValueType = typename C::value_type;
         //return empty box centered at the origin if no vertices provided
         if (elements.empty()) {

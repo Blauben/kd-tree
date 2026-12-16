@@ -9,7 +9,6 @@
 #include <limits>
 #include <memory>
 #include <random>
-#include <shared_mutex>
 #include <tuple>
 #include <utility>
 
@@ -124,16 +123,12 @@ namespace gravity_demo {
         updateTree();
 
         std::vector<Cluster> clusters{};
-        std::shared_lock lock(_tree.nodeRegister.leafNodeMutex);
-        clusters.reserve(_tree.nodeRegister.leafNodes.size());
-        for (const auto &weakLeaf: _tree.nodeRegister.leafNodes) {
-            const auto leaf = weakLeaf.lock();
-            if (leaf == nullptr) {
-                continue;
-            }
-
+        //count includes expired leaves, good enough for a reserve
+        clusters.reserve(_tree.nodeRegister.leafNodeCount());
+        //register locks each shard itself and skips dead leaves
+        _tree.nodeRegister.forEachLeafNode([this, &clusters](kdtree::LeafNode &leaf) {
             Cluster cluster{};
-            cluster.members = leaf->getContainedParticles();
+            cluster.members = leaf.getContainedParticles();
 
             Vertex weightedSum{0.0, 0.0, 0.0};
             for (const auto &[particleIndex, position]: cluster.members) {
@@ -143,7 +138,7 @@ namespace gravity_demo {
             }
             cluster.centerOfMass = cluster.totalMass > 0.0 ? weightedSum / cluster.totalMass : Vertex{0.0, 0.0, 0.0};
             clusters.push_back(std::move(cluster));
-        }
+        });
         return clusters;
     }
 

@@ -61,10 +61,16 @@ namespace kdtree {
                                   [](const ObjectIndexVector &indexList) {
                                       return indexList.size();
                                   },
-                                  [](const PlaneEventVector &eventList) {
-                                      size_t count{0};
-                                      forEachDistinctObject(eventList, [&count](size_t) { ++count; });
-                                      return count;
+                                  [](const PlaneEventVector &eventList) -> size_t {
+                                      if (eventList.empty()) {
+                                          return 0;
+                                      }
+                                      //every shape has exactly one starting or planar event per direction its events
+                                      //were made for, so counting those of one direction counts the shapes. no dedupe needed
+                                      const Direction direction = eventList.front().plane.orientation;
+                                      return static_cast<size_t>(std::ranges::count_if(eventList, [direction](const PlaneEvent &event) {
+                                          return event.plane.orientation == direction && event.type != PlaneEventType::ending;
+                                      }));
                                   }},
                           geometry);
     }

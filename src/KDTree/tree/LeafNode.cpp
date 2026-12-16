@@ -3,7 +3,19 @@
 namespace kdtree {
     LeafNode::LeafNode(SplitParam splitParam, const size_t nodeId)
         : TreeNode(std::move(splitParam), nodeId, true) {
+        //convert right here instead of lazily on the first ray: the constructor runs exactly once, so no once flag
+        //and no check per ray. lazily built leaves only exist because a ray hit them anyway, and the index list is
+        //way smaller than the events (one index vs. up to 2 * DIMENSIONS events per shape)
+        if (std::holds_alternative<PlaneEventVector>(_splitParam->boundObjects)) {
+            LOG_DEBUG("LeafNode: Converting PlaneEventVector to Geometry for nodeId " + std::to_string(nodeId));
+            _splitParam->boundObjects = convertEventsToGeometry(_splitParam->boundObjects);
+        }
+        _empty = std::get<ObjectIndexVector>(_splitParam->boundObjects).empty();
         LOG_DEBUG("LeafNode: Constructed with nodeId " + std::to_string(nodeId));
+    }
+
+    bool LeafNode::isEmpty() const {
+        return _empty;
     }
 
     LeafNode::~LeafNode() {
@@ -14,7 +26,6 @@ namespace kdtree {
     }
 
     bool LeafNode::needTreeRebuild() {
-        convertPlaneEventsToGeometry();
         for (const auto &handle: std::get<ObjectIndexVector>(_splitParam->boundObjects)) {
             const GeometryObject &object = _splitParam->geometryObjects[handle];
             // index access instead of getVertices(), no vector alloc per object
@@ -27,26 +38,11 @@ namespace kdtree {
         return false;
     }
 
-    void LeafNode::convertPlaneEventsToGeometry() {
-        //hot path: called for every ray hitting this leaf, call_once isn't free
-        if (_converted.load(std::memory_order_acquire)) {
-            return;
-        }
-        std::call_once(_convertedToObjects, [this] {
-            if (std::holds_alternative<PlaneEventVector>(_splitParam->boundObjects)) {
-                LOG_DEBUG("LeafNode: Converting PlaneEventVector to Geometry for nodeId " + std::to_string(this->nodeId));
-                _splitParam->boundObjects = convertEventsToGeometry(std::get<PlaneEventVector>(_splitParam->boundObjects));
-            }
-            _converted.store(true, std::memory_order_release);
-        });
-    }
-
     std::vector<std::pair<size_t, Vertex>> LeafNode::getContainedParticles() {
         if (!_splitParam->particleMode) {
             LOG_ERROR("LeafNode: getContainedParticles called on a non-particle KDTree node with nodeId " + std::to_string(this->nodeId));
             throw std::logic_error("Error: getContainedParticles called on a non-particle KDTree node.");
         }
-        convertPlaneEventsToGeometry();
         const ObjectIndexVector &boundObjects{std::get<ObjectIndexVector>(_splitParam->boundObjects)};
         std::vector<std::pair<size_t, Vertex>> particles{};
         particles.reserve(boundObjects.size());
@@ -60,7 +56,6 @@ namespace kdtree {
     void LeafNode::getIntersections(const Vertex &origin, const Vertex &ray,
                                     std::set<Vertex> &intersections) {
         LOG_DEBUG("LeafNode: getIntersections called for nodeId ", std::to_string(this->nodeId));
-        convertPlaneEventsToGeometry();
         const ObjectIndexVector &boundObjects{std::get<ObjectIndexVector>(_splitParam->boundObjects)};
         //traverses all contained faces and performs intersection tests with them -> store results in the buffer passed in the arguments
         //leaves are small by construction, so below the threshold a plain sequential pass avoids both parallel dispatch and locking overhead
@@ -104,6 +99,8 @@ namespace kdtree {
                                                           const std::array<Vertex, 3> &triangleVertices) {
         // Adapted Möller–Trumbore intersection algorithm
         // see https://en.wikipedia.org/wiki/Möller–Trumbore_intersection_algorithm
+        //needs the cross product, so 3D only
+        static_assert(constants::DIMENSIONS == 3, "Möller-Trumbore ray-triangle intersection only works in 3D");
         using namespace kdtree;
         using namespace util;
         const Vertex edge1 = triangleVertices[1] - triangleVertices[0];

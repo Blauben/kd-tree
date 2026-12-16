@@ -41,9 +41,22 @@ namespace kdtree::constants {
     // ============================================================================
 
     /**
-     * Number of spatial dimensions the KDTree operates in. Also corresponds to the number of elements of the {@link Direction} enum.
+     * Number of spatial dimensions the KDTree operates in. Defines the size of a {@link Vertex} and corresponds to the
+     * number of elements of the {@link Direction} enum.
      */
-    constexpr int DIMENSIONS = 3;
+    constexpr size_t DIMENSIONS = 3;
+
+    /**
+     * Maximum number of corners a shape may have: triangles in mesh mode, particles only have one.
+     * The ray intersection (LeafNode) only knows these two cases anyway.
+     */
+    constexpr size_t MAX_SHAPE_CORNERS = 3;
+
+    /**
+     * Max number of corners of a shape after clipping it to a box (Sutherland-Hodgman). Every box face cuts off at
+     * most one corner of a convex polygon and adds two, so each of the 2 * DIMENSIONS faces adds at most one.
+     */
+    constexpr size_t CLIPPED_POLYGON_CAPACITY = MAX_SHAPE_CORNERS + 2 * DIMENSIONS;
 
     /**
      * Maximum recursion depth for the KDTree. Used to limit the depth and size of the tree.
@@ -129,6 +142,13 @@ namespace kdtree::constants {
      * fork a full thread team for a few shapes, which made the lazy build slower than prebuildTree with more threads.
      */
     constexpr size_t CLIPPED_EVENTS_PARALLEL_THRESHOLD = 1024;
+
+    /**
+     * Max capacity (in events) LogNPlane keeps in its per thread scratch lists for splitting a node's events.
+     * Smaller nodes reuse the lists instead of allocating two temp vectors per node. Bigger ones (the top levels)
+     * still use them but hand the memory back afterwards, so a thread doesn't keep a root sized buffer forever.
+     */
+    constexpr size_t SCRATCH_EVENT_LIST_MAX_KEEP = size_t{1} << 16;
 
     /**
      * Number of shapes above which the initial PlaneEvent generation (clipping every shape to the node box) runs in

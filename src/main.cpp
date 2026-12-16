@@ -33,7 +33,7 @@ namespace {
         std::map<std::size_t, std::size_t> depthHistogram{};
 
         std::size_t planeCount = 0;
-        std::array<std::size_t, 3> axisSplitCounts{};
+        std::array<std::size_t, kdtree::constants::DIMENSIONS> axisSplitCounts{};
         kdtree::Vertex minPlaneCoordinate{};
         kdtree::Vertex maxPlaneCoordinate{};
         kdtree::Vertex sumPlaneCoordinate{};
@@ -43,8 +43,8 @@ namespace {
         double sumBoxSurfaceArea = 0.0;
 
         TreeStatistics() {
-            minPlaneCoordinate = kdtree::Vertex{std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
-            maxPlaneCoordinate = kdtree::Vertex{-std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
+            minPlaneCoordinate.fill(std::numeric_limits<double>::infinity());
+            maxPlaneCoordinate.fill(-std::numeric_limits<double>::infinity());
         }
     };
 

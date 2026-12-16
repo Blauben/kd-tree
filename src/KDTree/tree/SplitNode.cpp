@@ -16,7 +16,7 @@ namespace kdtree {
         //create a reference to store the built node in
         std::shared_ptr<TreeNode> &node = index == 0 ? _lesser : _greater;
         //node is not yet built
-        std::call_once(_childNodeCreated[index], [this, &node, &index] {
+        _childNodeCreated[index].call([this, &node, &index] {
             LOG_DEBUG("SplitNode: Building child " + std::string(index == 0 ? "min" : "max") + " node for nodeId " + std::to_string(this->nodeId));
             const SplitParam &parent{*_splitParam};
             //get the bounding box after splitting;
@@ -37,6 +37,7 @@ namespace kdtree {
             //already counted by the factory when it made this split
             childParam.knownObjectCount = _childObjectCounts[index];
             node = TreeNodeFactory::createTreeNode(std::move(childParam));
+            _childIsEmptyLeaf[index] = node->isLeaf() && static_cast<const LeafNode &>(*node).isEmpty();
             //publish for getChildNodeRaw, node is never reassigned after this
             _childCache[index].store(node.get(), std::memory_order_release);
             //whichever call is the second to finish is guaranteed (via the atomic's acquire-release ordering) to see
@@ -55,6 +56,10 @@ namespace kdtree {
         return getChildNode(index).get();
     }
 
+    bool SplitNode::childIsEmptyLeaf(const size_t index) const {
+        return _childIsEmptyLeaf[index];
+    }
+
     std::vector<std::shared_ptr<TreeNode>> SplitNode::getChildrenForIntersection(
             const Vertex &origin, const Vertex &ray, const Vertex &inverseRay) {
         LOG_DEBUG("SplitNode: getChildrenForIntersection called for nodeId ", std::to_string(this->nodeId));
@@ -70,16 +75,43 @@ namespace kdtree {
 
     size_t SplitNode::childIndicesForIntersection(const Vertex &origin, const Vertex &ray, const Vertex &inverseRay,
                                                   std::array<size_t, 2> &childIndices) const {
-        using namespace kdtree::util;
         //calculate entry and exit points of the ray hitting the bounding box
-        auto [t_enter, t_exit] = _boundingBox.rayBoxIntersection(origin, inverseRay);
+        const auto [t_enter, t_exit] = _boundingBox.rayBoxIntersection(origin, inverseRay);
+        return childIndicesForInterval(origin, ray, t_enter, t_exit, _plane.rayPlaneIntersection(origin, inverseRay), childIndices);
+    }
+
+    size_t SplitNode::childIndicesForIntersection(const Vertex &origin, const Vertex &ray, const Vertex &inverseRay,
+                                                  Box::RaySlabs &slabs, std::array<size_t, 2> &childIndices,
+                                                  Box::RaySlabs &secondSlabs) const {
+        //same numbers rayBoxIntersection would compute on this box, just without redoing the 6 faces
+        const auto [t_enter, t_exit] = Box::rayEnterExit(slabs, inverseRay);
+        const double t_split{_plane.rayPlaneIntersection(origin, inverseRay)};
+        const size_t count = childIndicesForInterval(origin, ray, t_enter, t_exit, t_split, childIndices);
+        //the child boxes only differ from this one in the face on the split plane, whose crossing is t_split
+        const auto axis = static_cast<size_t>(_plane.orientation);
+        //second one first, it still needs this box's crossings
+        if (count == 2) {
+            secondSlabs = slabs;
+            (childIndices[1] == 0 ? secondSlabs.tMax : secondSlabs.tMin)[axis] = t_split;
+        }
+        if (count > 0) {
+            (childIndices[0] == 0 ? slabs.tMax : slabs.tMin)[axis] = t_split;
+        }
+        return count;
+    }
+
+    Box::RaySlabs SplitNode::raySlabs(const Vertex &origin, const Vertex &inverseRay) const {
+        return _boundingBox.raySlabs(origin, inverseRay);
+    }
+
+    size_t SplitNode::childIndicesForInterval(const Vertex &origin, const Vertex &ray, const double t_enter,
+                                              const double t_exit, const double t_split,
+                                              std::array<size_t, 2> &childIndices) const {
         // bounding box was not hit because the ray passed the box or is moving into the opposite direction of it. Tolerance is used to avoid numerical issues when the ray is very close to the box but not hitting it. Negliecting the tolerance would lead to a situation where the ray is very close to the box but not hitting it, which would result in an empty intersection set. This is not desired behavior, as it would lead to missing potential intersections with shapes contained in the box.
         if (t_exit < t_enter - constants::EPSILON_NUMERICAL_TOLERANCE || t_exit < 0) {
             LOG_DEBUG("SplitNode: Ray missed bounding box for nodeId ", std::to_string(this->nodeId));
             return 0;
         }
-        //calculate point where plane was hit
-        const double t_split{_plane.rayPlaneIntersection(origin, inverseRay)};
         //the split plane is hit inside of the bounding box -> both child boxes need to be checked
         const bool isParallel = std::isinf(t_split);
         const bool planeIsHitInsideBox = 0 <= t_split && t_enter - constants::EPSILON_NUMERICAL_TOLERANCE <= t_split && t_split <= t_exit + constants::EPSILON_NUMERICAL_TOLERANCE;

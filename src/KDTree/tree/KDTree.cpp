@@ -52,6 +52,12 @@ namespace kdtree {
         _geometryObjects.reserve(shapes.size());
         //transform shape indices to GeometryObjects
         std::ranges::for_each(shapes.cbegin(), shapes.cend(), [this, objectIndex = size_t{0}](const IndexVector &vertexIndices) mutable {
+            //clipping and ray tests only handle triangles and particles, quads & co would overflow the clip buffer
+            if (vertexIndices.size() > constants::MAX_SHAPE_CORNERS) {
+                throw std::invalid_argument("KDTree: shape " + std::to_string(objectIndex) + " has " +
+                                            std::to_string(vertexIndices.size()) + " corners, max is " +
+                                            std::to_string(constants::MAX_SHAPE_CORNERS));
+            }
             _geometryObjects.emplace_back(vertexIndices, objectIndex++, _vertices);
         });
         _splitParam = std::make_unique<SplitParam>(_geometryObjects, Box::getBoundingBox(*_vertices), Direction::X,
@@ -131,28 +137,55 @@ namespace kdtree {
         //holding the root keeps the whole tree alive (also against a concurrent rebuild), so raw pointers below are fine
         const std::shared_ptr<TreeNode> root = getRootNode();
         //calculate inverse ray direction
-        const Vertex inverseRay{1. / ray[0], 1. / ray[1], 1. / ray[2]};
-        //iterative depth first walk on a fixed stack: no heap, no refcounting, no RTTI per node.
-        //each popped split pushes at most 2 children one level deeper, so it never holds more than 2 * constants::MAX_RECURSION_DEPTH + 2 nodes
-        std::array<TreeNode *, 2 * constants::MAX_RECURSION_DEPTH + 2> stack;
+        Vertex inverseRay{};
+        std::ranges::transform(ray, inverseRay.begin(), [](const double component) { return 1. / component; });
+        //iterative depth first walk on a fixed stack: no heap, no refcounting.
+        //a split walks on into its first hit child right away and only pushes the second one, so every entry belongs
+        //to a different split above the current node. splits only exist at depth 0 .. MAX_RECURSION_DEPTH - 1
+        //(TreeNodeFactory makes leaves from there on), so MAX_RECURSION_DEPTH slots is exactly enough, no slack
+        struct Entry {
+            TreeNode *node;
+            Box::RaySlabs slabs;
+        };
+        std::array<Entry, constants::MAX_RECURSION_DEPTH> stack;
         size_t top = 0;
-        stack[top++] = root.get();
-        while (top > 0) {
-            TreeNode *node = stack[--top];
-            //if node is leaf then perform intersections with the shapes contained
+        TreeNode *node = root.get();
+        Box::RaySlabs slabs = node->isLeaf() ? Box::RaySlabs{} : static_cast<SplitNode *>(node)->raySlabs(origin, inverseRay);
+        while (true) {
             if (node->isLeaf()) {
+                //if node is leaf then perform intersections with the shapes contained
                 LOG_DEBUG("KDTree: LeafNode with nodeId ", std::to_string(node->nodeId), " encountered in getIntersections");
                 static_cast<LeafNode *>(node)->getIntersections(origin, ray, intersections);
-                continue;
+            } else {
+                //SplitNode: go on with the first hit child (lesser one first), park the second one on the stack
+                LOG_DEBUG("KDTree: SplitNode with nodeId ", std::to_string(node->nodeId), " encountered in getIntersections");
+                auto *split = static_cast<SplitNode *>(node);
+                std::array<size_t, 2> childIndices{};
+                Box::RaySlabs secondSlabs;
+                //slabs become the first child's in place
+                const size_t count = split->childIndicesForIntersection(origin, ray, inverseRay, slabs, childIndices, secondSlabs);
+                //children fetched second first, same build order as always for lazily built trees
+                //most leaves a ray passes are empty (cut off empty space), nothing to test in there, so skip them
+                if (count == 2) {
+                    TreeNode *second = split->getChildNodeRaw(childIndices[1]);
+                    if (!split->childIsEmptyLeaf(childIndices[1])) {
+                        stack[top++] = {second, secondSlabs};
+                    }
+                }
+                if (count > 0) {
+                    TreeNode *first = split->getChildNodeRaw(childIndices[0]);
+                    if (!split->childIsEmptyLeaf(childIndices[0])) {
+                        node = first;
+                        continue;
+                    }
+                }
             }
-            //SplitNode: push the children whose boxes the ray hits, reversed so the lesser one is walked first
-            LOG_DEBUG("KDTree: SplitNode with nodeId ", std::to_string(node->nodeId), " encountered in getIntersections");
-            auto *split = static_cast<SplitNode *>(node);
-            std::array<size_t, 2> childIndices{};
-            const size_t count = split->childIndicesForIntersection(origin, ray, inverseRay, childIndices);
-            for (size_t i = count; i-- > 0;) {
-                stack[top++] = split->getChildNodeRaw(childIndices[i]);
+            if (top == 0) {
+                break;
             }
+            --top;
+            node = stack[top].node;
+            slabs = stack[top].slabs;
         }
         LOG_DEBUG("KDTree: getIntersections finished");
     }

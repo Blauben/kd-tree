@@ -105,25 +105,29 @@ namespace kdtree {
         static void traversePlaneEvents(OptimalPlane<OptimalPlaneArgs...> &optPlane, const std::shared_ptr<PlaneEventVector> &events,
                                         ShapeCounter &shapeCounter) {
             const Box &boundingBox = optPlane.splitParam.boundingBox;
+            //plain ref + size up front, otherwise every loop check goes through the shared_ptr again
+            const PlaneEventVector &eventList = *events;
+            const size_t eventCount = eventList.size();
             //traverse all the events
             size_t i{0};
-            while (i < events->size()) {
+            while (i < eventCount) {
                 //poll a plane to test
-                const Plane &candidatePlane = (*events)[i].plane;
+                //copy, 16 bytes. a ref would get reloaded after every write to optPlane/shapeCounter
+                const Plane candidatePlane = eventList[i].plane;
                 //for each plane calculate the shapes whose vertices lie in the plane. Differentiate between the shape starting in the plane, ending in the plane or all vertices lying in the plane
                 size_t p_start{0}, p_end{0}, p_planar{0};
                 //count all shapes that end in the plane, this works because the PlaneEvents are sorted by position and then by PlaneEventType
-                while (i < events->size() && (*events)[i].plane.orientation == candidatePlane.orientation && (*events)[i].plane.axisCoordinate == candidatePlane.axisCoordinate && (*events)[i].type == PlaneEventType::ending) {
+                while (i < eventCount && eventList[i].plane.orientation == candidatePlane.orientation && eventList[i].plane.axisCoordinate == candidatePlane.axisCoordinate && eventList[i].type == PlaneEventType::ending) {
                     p_end++;
                     i++;
                 }
                 //count all the shapes that lie in the plane
-                while (i < events->size() && (*events)[i].plane.orientation == candidatePlane.orientation && (*events)[i].plane.axisCoordinate == candidatePlane.axisCoordinate && (*events)[i].type == PlaneEventType::planar) {
+                while (i < eventCount && eventList[i].plane.orientation == candidatePlane.orientation && eventList[i].plane.axisCoordinate == candidatePlane.axisCoordinate && eventList[i].type == PlaneEventType::planar) {
                     p_planar++;
                     i++;
                 }
                 //count all the shapes that start in the plane
-                while (i < events->size() && (*events)[i].plane.orientation == candidatePlane.orientation && (*events)[i].plane.axisCoordinate == candidatePlane.axisCoordinate && (*events)[i].type == PlaneEventType::starting) {
+                while (i < eventCount && eventList[i].plane.orientation == candidatePlane.orientation && eventList[i].plane.axisCoordinate == candidatePlane.axisCoordinate && eventList[i].type == PlaneEventType::starting) {
                     p_start++;
                     i++;
                 }

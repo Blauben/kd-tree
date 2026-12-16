@@ -64,6 +64,13 @@ namespace kdtree {
          */
         bool anyLeafNode(const std::function<bool(LeafNode &)> &predicate);
 
+        /**
+         * Calls the visitor for every registered leaf node that is still alive.
+         * Runs under the shard's lock, so the visitor must not register or unregister leaves (i.e. no tree building in there).
+         * Shards are visited one after another, so leaves registered concurrently may or may not be seen.
+         */
+        void forEachLeafNode(const std::function<void(LeafNode &)> &visitor);
+
     private:
         /**
          * Stores pointers to leaf nodes for global access, e.g. to check if a tree rebuild is needed due to vertex

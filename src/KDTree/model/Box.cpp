@@ -1,7 +1,13 @@
 #include "KDTree/model/Box.h"
 
+#include <limits>
+
 namespace kdtree {
     std::pair<double, double> Box::rayBoxIntersection(const Vertex &origin, const Vertex &inverseRay) const {
+        return rayEnterExit(raySlabs(origin, inverseRay), inverseRay);
+    }
+
+    Box::RaySlabs Box::raySlabs(const Vertex &origin, const Vertex &inverseRay) const {
         //calculate the parameter t in $ origin + t * ray = point $
         const auto lambdaIntersectSlabPoint = [&origin, &inverseRay](const Vertex &point) {
             using namespace util;
@@ -11,35 +17,38 @@ namespace kdtree {
             }
             return result;
         };
-        //intersections with slabs defined through minPoint
-        auto [tx_min, ty_min, tz_min] = lambdaIntersectSlabPoint(minPoint);
-        //intersections with slabs defined through maxPoint
-        auto [tx_max, ty_max, tz_max] = lambdaIntersectSlabPoint(maxPoint);
+        //intersections with slabs defined through minPoint and maxPoint
+        return {lambdaIntersectSlabPoint(minPoint), lambdaIntersectSlabPoint(maxPoint)};
+    }
 
-        const auto assignEnterExitValue = [](const auto t_min, const auto t_max,
-                                             const auto rayDir) -> std::pair<double, double> {
+    std::pair<double, double> Box::rayEnterExit(const RaySlabs &slabs, const Vertex &inverseRay) {
+        //t_enter: point where all slabs have been entered, t_exit: point where the first slab has been exited
+        double t_enter{-std::numeric_limits<double>::infinity()};
+        double t_exit{std::numeric_limits<double>::infinity()};
+        for (size_t axis = 0; axis < constants::DIMENSIONS; ++axis) {
             // if ray is shot in positive ray direction then minPoint slab is hit before max point slab -> min point slab holds the entry point and max point slab the exit point
             // otherwise max point slab is hit first and then min point slab after
-            return rayDir < 0 ? std::make_pair(t_max, t_min) : std::make_pair(t_min, t_max);
-        };
-        //return the parameters in ordered by '<'
-        auto [tx_enter, tx_exit] = assignEnterExitValue(tx_min, tx_max, inverseRay[0]);
-        auto [ty_enter, ty_exit] = assignEnterExitValue(ty_min, ty_max, inverseRay[1]);
-        auto [tz_enter, tz_exit] = assignEnterExitValue(tz_min, tz_max, inverseRay[2]);
-
-        //calculate the point where all slabs have been entered: t_enter
-        const double t_enter{std::max(tx_enter, std::max(ty_enter, tz_enter))};
-        //calculates the point where the first slab has been exited: t_exit
-        const double t_exit{std::min(tx_exit, std::min(ty_exit, tz_exit))};
-
+            const bool negative = inverseRay[axis] < 0;
+            t_enter = std::max(t_enter, negative ? slabs.tMax[axis] : slabs.tMin[axis]);
+            t_exit = std::min(t_exit, negative ? slabs.tMin[axis] : slabs.tMax[axis]);
+        }
         return {t_enter, t_exit};
     }
 
     double Box::surfaceArea() const {
-        const double width = std::abs(maxPoint[0] - minPoint[0]);
-        const double length = std::abs(maxPoint[1] - minPoint[1]);
-        const double height = std::abs(maxPoint[2] - minPoint[2]);
-        return 2 * (width * length + width * height + length * height);
+        //sum over the 2 * DIMENSIONS faces, each face is the product of all extents except its own axis.
+        //in 3D: 2 * (wl + wh + lh)
+        double area = 0.0;
+        for (size_t faceAxis = 0; faceAxis < constants::DIMENSIONS; ++faceAxis) {
+            double face = 1.0;
+            for (size_t axis = 0; axis < constants::DIMENSIONS; ++axis) {
+                if (axis != faceAxis) {
+                    face *= std::abs(maxPoint[axis] - minPoint[axis]);
+                }
+            }
+            area += face;
+        }
+        return 2 * area;
     }
 
     std::pair<Box, Box> Box::splitBox(const Plane &plane) const {
@@ -62,25 +71,38 @@ namespace kdtree {
         });
     }
 
-    std::vector<Vertex> Box::clipToVoxel(const std::vector<Vertex> &points) const {
-        using namespace util;
-        //use clipped as the input vector because the inner for loop swaps input and clipped each iteration,
-        //since each iteration needs the output of the previous iteration as input.
-        std::vector clipped(points.cbegin(), points.cend());
-        std::vector<Vertex> input{};
-        input.reserve(points.size());
+    Box::ClippedPolygon Box::clipToVoxel(const GeometryObject &object) const {
+        //ping pong between two stack buffers, each pass reads the output of the previous one.
+        //flip by index instead of std::swap, swapping std::arrays copies every element
+        std::array<ClippedPolygon, 2> buffers{};
+        size_t current = 0;
+        for (size_t i = 0; i < object.getIndexVector().size(); ++i) {
+            buffers[current].push_back(object[i]);
+        }
         //every plane defined by the maxPoint has to flip its normal because the normals have to point inside the bounding box.
         bool flipPlane = false;
         for (const Direction direction: ALL_DIRECTIONS) {
-            const auto directionPlanes = {Plane(minPoint, direction), Plane(maxPoint, direction)};
-            for (const auto &plane: directionPlanes) {
-                std::swap(input, clipped);
-                clipToVoxelPlane(plane, flipPlane, input, clipped);
-                input.clear();
+            const auto axis = static_cast<size_t>(direction);
+            for (const auto &plane: {Plane(minPoint, direction), Plane(maxPoint, direction)}) {
+                //all points inside this face: the clip would only hand back the same points rotated by one, same
+                //edges, same box. usually the shape only crosses the split plane, so this skips most of the 6 passes
+                const bool allInside = std::ranges::all_of(buffers[current], [&plane, axis, flipPlane](const Vertex &point) {
+                    return (point[axis] - plane.axisCoordinate) * (flipPlane ? -1. : 1.) >= 0.0;
+                });
+                if (!allInside) {
+                    const size_t next = current ^ 1;
+                    buffers[next].clear();
+                    clipToVoxelPlane(plane, flipPlane, buffers[current], buffers[next]);
+                    current = next;
+                }
                 flipPlane = !flipPlane;
             }
         }
-        return clipped;
+        return buffers[current];
+    }
+
+    Box Box::clippedBoundingBox(const GeometryObject &object) const {
+        return getBoundingBox(clipToVoxel(object));
     }
 
     Box::Box(const std::pair<Vertex, Vertex> &pair)
@@ -92,13 +114,23 @@ namespace kdtree {
     }
 
     std::ostream &operator<<(std::ostream &os, const Box &box) {
-        os << "[(" << box.minPoint[0] << "," << box.minPoint[1] << "," << box.minPoint[2] << ") - ("
-           << box.maxPoint[0] << "," << box.maxPoint[1] << "," << box.maxPoint[2] << ")]";
+        const auto printPoint = [&os](const Vertex &point) {
+            os << "(";
+            for (size_t axis = 0; axis < point.size(); ++axis) {
+                os << (axis == 0 ? "" : ",") << point[axis];
+            }
+            os << ")";
+        };
+        os << "[";
+        printPoint(box.minPoint);
+        os << " - ";
+        printPoint(box.maxPoint);
+        os << "]";
         return os;
     }
 
-    void Box::clipToVoxelPlane(const Plane &plane, const bool flipPlaneNormal, const std::vector<Vertex> &source,
-                               std::vector<Vertex> &dest) {
+    void Box::clipToVoxelPlane(const Plane &plane, const bool flipPlaneNormal, const ClippedPolygon &source,
+                               ClippedPolygon &dest) {
         using namespace util;
         //the distance is interpreted in the normal direction, negative values are in opposite direction of the normal.
         auto distanceMeasures = [&plane, &flipPlaneNormal](
@@ -125,9 +157,9 @@ namespace kdtree {
             if (isInside(distanceFrom) && isInside(distanceTo)) {
                 dest.push_back(to);
             } else if (isInside(distanceFrom) && !isInside(distanceTo)) {
-                dest.emplace_back(intersectionPoint(from, to, distanceFrom, distanceTo));
+                dest.push_back(intersectionPoint(from, to, distanceFrom, distanceTo));
             } else if (!isInside(distanceFrom) && isInside(distanceTo)) {
-                dest.emplace_back(intersectionPoint(from, to, distanceFrom, distanceTo));
+                dest.push_back(intersectionPoint(from, to, distanceFrom, distanceTo));
                 dest.push_back(to);
             } else if (!isInside(distanceFrom) && !isInside(distanceTo) && source.size() == 1) {
                 throw std::runtime_error("Algorithmic Error! Single Point outside the voxel passed to Box::clipToVoxel");

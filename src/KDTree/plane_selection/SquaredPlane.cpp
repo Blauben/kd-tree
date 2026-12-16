@@ -25,13 +25,11 @@ namespace kdtree {
         //Evaluates both candidate planes proposed by a single vertex against optPlane, deduplicating
         //against testedPlaneCoordinates. Shared between the sequential and parallel paths below so the
         //per-vertex logic only exists once.
-        const auto evaluateVertexCandidates = [&splitParam, this](const std::pair<size_t, std::vector<Vertex>> &indexAndVertices,
+        const auto evaluateVertexCandidates = [&splitParam, this](const std::pair<size_t, const GeometryObject *> &indexAndObject,
                                                                   std::unordered_set<double> &testedPlaneCoordinates,
                                                                   OptimalPlaneSquared &optPlane) {
-            const auto &vertices = indexAndVertices.second;
             //first clip the shapes vertices to the current bounding box and then get the bounding box of the clipped shape -> use the box edges as split plane candidates
-            const auto clippedVertices = splitParam.boundingBox.clipToVoxel(vertices);
-            const auto [minPoint, maxPoint] = Box::getBoundingBox<std::vector<Vertex>>(clippedVertices);
+            const auto [minPoint, maxPoint] = splitParam.boundingBox.clippedBoundingBox(*indexAndObject.second);
             for (const auto planeSurfacePoint: {minPoint, maxPoint}) {
                 //constructs the plane that goes through a vertex lying on the bounding box of the shape to be checked and spans in a specified direction.
                 Plane candidatePlane{
@@ -128,10 +126,10 @@ namespace kdtree {
         auto [begin, end] = transformIterator(boundGeometry.cbegin(), boundGeometry.cend(), splitParam.geometryObjects);
         std::for_each(
                 begin, end,
-                [&splitParam, &split, &index_greater, &index_less, &index_equal](std::pair<size_t, std::vector<Vertex>> pair) {
-                    auto [geoIndex, vertices] = std::move(pair);
+                [&splitParam, &split, &index_greater, &index_less, &index_equal](const std::pair<size_t, const GeometryObject *> &pair) {
+                    const auto [geoIndex, object] = pair;
                     bool less{false}, greater{false};
-                    auto clippedVertices = splitParam.boundingBox.clipToVoxel(vertices);
+                    const auto clippedVertices = splitParam.boundingBox.clipToVoxel(*object);
                     for (const auto &vertex: clippedVertices) {
                         //vertex is closer to the origin than the plane
                         if (vertex[static_cast<int>(split.orientation)] < split.axisCoordinate && !less) {
