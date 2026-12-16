@@ -102,6 +102,8 @@ result_file() { echo "$RESULTS_DIR/pgm-$1-$2.json"; }
 # one detached worktree per variant, so main and the branch can be built side by side
 checkout() {
     [[ -d "$PG_DIR/.git" ]] || { echo "error: no polyhedral-gravity-model checkout at $PG_DIR (set PG_DIR)" >&2; exit 1; }
+    # build dir got wiped but git still remembers the worktrees, forget the dead ones
+    git -C "$PG_DIR" worktree prune
     for v in "${VARIANTS[@]}"; do
         local ref="PG_REF_$v" dir commit
         dir="$(src_dir "$v")"
@@ -109,7 +111,8 @@ checkout() {
         commit="$(git -C "$PG_DIR" rev-parse --verify --quiet "${!ref}^{commit}" \
             || git -C "$PG_DIR" rev-parse --verify --quiet "origin/${!ref}^{commit}")" \
             || { echo "error: neither ${!ref} nor origin/${!ref} exists in $PG_DIR (git fetch?)" >&2; exit 1; }
-        if [[ -d "$dir" ]]; then
+        # check .git, not the dir, or a leftover empty dir makes git walk up into kd-tree itself
+        if [[ -e "$dir/.git" ]]; then
             git -C "$dir" checkout --detach "$commit"
         else
             git -C "$PG_DIR" worktree add --detach "$dir" "$commit"
