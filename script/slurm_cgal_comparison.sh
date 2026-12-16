@@ -57,7 +57,7 @@ REPETITIONS="${REPETITIONS:-5}"
 FILTER="${FILTER:-.}"
 
 # see slurm_benchmark.sh for why python must not be in MODULES (old libstdc++ on LD_LIBRARY_PATH)
-SETUP_MODULES="${SETUP_MODULES:-cmake gcc/15.2.0 python/3.10.12-extended}"
+SETUP_MODULES="${SETUP_MODULES:-cmake gcc/15.2.0 python/3.10-extended}"
 MODULES="${MODULES:-cmake gcc/15.2.0}"
 
 log() { echo "[$(date '+%F %T')] $*"; }

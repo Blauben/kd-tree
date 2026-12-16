@@ -56,7 +56,7 @@ OUT_NAME_omp="${OUT_NAME_omp:-after-optimization-omp.json}"
 # (CXXABI_1.3.15 not found). In MODULES gcc comes last so its libstdc++ wins; load_modules also
 # prepends the compiler's libstdc++ dir to LD_LIBRARY_PATH, so the order in SETUP_MODULES is safe.
 # The merge step uses the system python3.
-SETUP_MODULES="${SETUP_MODULES:-cmake gcc/15.2.0 python/3.10.12-extended}"
+SETUP_MODULES="${SETUP_MODULES:-cmake gcc/15.2.0 python/3.10-extended}"
 MODULES="${MODULES:-cmake gcc/15.2.0}"
 
 log() { echo "[$(date '+%F %T')] $*"; }
