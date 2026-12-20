@@ -59,11 +59,7 @@ namespace kdtree {
          * suffixes
          * @param fileNames vector of filenames
          */
-        explicit TetgenAdapter(std::vector<std::string> fileNames)
-            : _tetgenio{},
-              _fileNames{std::move(fileNames)},
-              _vertices{},
-              _faces{} {};
+        explicit TetgenAdapter(std::vector<std::string> fileNames);
 
         /**
          * Use this function to get a Polyhedron.

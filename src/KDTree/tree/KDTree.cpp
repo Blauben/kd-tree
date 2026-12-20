@@ -4,16 +4,33 @@ namespace kdtree {
 
     namespace {
 
-        void buildChildNodes(const std::shared_ptr<TreeNode> &treeNode) {
-            if (auto splitNode = std::dynamic_pointer_cast<SplitNode>(treeNode)) {
-#pragma omp task
-                {
-                    buildChildNodes(splitNode->getChildNode(0));
-                }
-#pragma omp task
-                {
-                    buildChildNodes(splitNode->getChildNode(1));
-                }
+        //plain recursion for the subtrees below the task cutoff. raw pointers: the root held by prebuildTree keeps all alive
+        void buildSubtreeSerial(TreeNode *treeNode) {
+            if (treeNode->isLeaf()) {
+                return;
+            }
+            auto *splitNode = static_cast<SplitNode *>(treeNode);
+            buildSubtreeSerial(splitNode->getChildNodeRaw(0));
+            buildSubtreeSerial(splitNode->getChildNodeRaw(1));
+        }
+
+        void buildChildNodes(TreeNode *treeNode) {
+            if (treeNode->isLeaf()) {
+                return;
+            }
+            //deep down a task per node is mostly queue traffic, the top levels already make plenty of tasks
+            if (treeNode->depth >= constants::BUILD_TASK_DEPTH_CUTOFF) {
+                buildSubtreeSerial(treeNode);
+                return;
+            }
+            auto *splitNode = static_cast<SplitNode *>(treeNode);
+#pragma omp task firstprivate(splitNode)
+            {
+                buildChildNodes(splitNode->getChildNodeRaw(0));
+            }
+#pragma omp task firstprivate(splitNode)
+            {
+                buildChildNodes(splitNode->getChildNodeRaw(1));
             }
         }
     }// namespace
@@ -35,6 +52,12 @@ namespace kdtree {
         _geometryObjects.reserve(shapes.size());
         //transform shape indices to GeometryObjects
         std::ranges::for_each(shapes.cbegin(), shapes.cend(), [this, objectIndex = size_t{0}](const IndexVector &vertexIndices) mutable {
+            //clipping and ray tests only handle triangles and particles, quads & co would overflow the clip buffer
+            if (vertexIndices.size() > constants::MAX_SHAPE_CORNERS) {
+                throw std::invalid_argument("KDTree: shape " + std::to_string(objectIndex) + " has " +
+                                            std::to_string(vertexIndices.size()) + " corners, max is " +
+                                            std::to_string(constants::MAX_SHAPE_CORNERS));
+            }
             _geometryObjects.emplace_back(vertexIndices, objectIndex++, _vertices);
         });
         _splitParam = std::make_unique<SplitParam>(_geometryObjects, Box::getBoundingBox(*_vertices), Direction::X,
@@ -75,7 +98,8 @@ namespace kdtree {
         std::lock_guard lock(this->_rootNodeCreationMutex);
         this->_rootNodeCreated.store(false, std::memory_order_relaxed);//re-arm the lazy-build gate for the next getRootNode() call
         this->_rootNode.reset();                                       //reset the root node to allow rebuilding the tree
-        nodeRegister.leafNodes.clear();
+        nodeRegister.clearLeafNodes();
+        nodeRegister.nodeIdCounter.store(0, std::memory_order_relaxed);//fresh tree, fresh ids
         // since splitParam are moved once the previous tree is built, they have to regenerated here
         _splitParam = std::make_unique<SplitParam>(_geometryObjects, Box::getBoundingBox(*_vertices), Direction::X,
                                                    PlaneSelectionAlgorithmFactory::create(_algorithm), nodeRegister, _particleMode);
@@ -87,7 +111,7 @@ namespace kdtree {
             std::lock_guard lock(this->_rootNodeCreationMutex);
             if (!this->_rootNodeCreated.load(std::memory_order_relaxed)) {
                 LOG_DEBUG("KDTree: Root node is null, creating root node");
-                this->_rootNode = TreeNodeFactory::createTreeNode(*_splitParam, 0);
+                this->_rootNode = TreeNodeFactory::createTreeNode(*_splitParam);
                 this->_rootNodeCreated.store(true, std::memory_order_release);
             } else {
                 LOG_DEBUG("KDTree: Root node already created by another thread in the meantime, returning existing node");
@@ -110,41 +134,72 @@ namespace kdtree {
 
     void KDTree::getIntersections(const Vertex &origin, const Vertex &ray, std::set<Vertex> &intersections) {
         LOG_DEBUG("KDTree: getIntersections called");
-        //iterative approach to avoid stack and heap overflows
-        //queue for children of processed nodes
-        std::deque<std::shared_ptr<TreeNode>> queue{};
+        //holding the root keeps the whole tree alive (also against a concurrent rebuild), so raw pointers below are fine
+        const std::shared_ptr<TreeNode> root = getRootNode();
         //calculate inverse ray direction
-        const Vertex inverseRay{1. / ray[0], 1. / ray[1], 1. / ray[2]};
-        //init with tree root
-        queue.push_back(getRootNode());
-        while (!queue.empty()) {
-            auto node = queue.front();
-            //if node is SplitNode perform intersection checks on the children and queue them accordingly
-            if (const auto split = std::dynamic_pointer_cast<SplitNode>(node)) {
-                LOG_DEBUG("KDTree: SplitNode with nodeId ", std::to_string(split->nodeId), " encountered in getIntersections");
-                const auto children = split->getChildrenForIntersection(origin, ray, inverseRay);
-                std::ranges::for_each(children, [&queue](const auto &child) {
-                    queue.push_back(child);
-                });
+        Vertex inverseRay{};
+        std::ranges::transform(ray, inverseRay.begin(), [](const double component) { return 1. / component; });
+        //iterative depth first walk on a fixed stack: no heap, no refcounting.
+        //a split walks on into its first hit child right away and only pushes the second one, so every entry belongs
+        //to a different split above the current node. splits only exist at depth 0 .. MAX_RECURSION_DEPTH - 1
+        //(TreeNodeFactory makes leaves from there on), so MAX_RECURSION_DEPTH slots is exactly enough, no slack
+        struct Entry {
+            TreeNode *node;
+            Box::RaySlabs slabs;
+        };
+        std::array<Entry, constants::MAX_RECURSION_DEPTH> stack;
+        size_t top = 0;
+        TreeNode *node = root.get();
+        Box::RaySlabs slabs = node->isLeaf() ? Box::RaySlabs{} : static_cast<SplitNode *>(node)->raySlabs(origin, inverseRay);
+        while (true) {
+            if (node->isLeaf()) {
+                //if node is leaf then perform intersections with the shapes contained
+                LOG_DEBUG("KDTree: LeafNode with nodeId ", std::to_string(node->nodeId), " encountered in getIntersections");
+                static_cast<LeafNode *>(node)->getIntersections(origin, ray, intersections);
+            } else {
+                //SplitNode: go on with the first hit child (lesser one first), park the second one on the stack
+                LOG_DEBUG("KDTree: SplitNode with nodeId ", std::to_string(node->nodeId), " encountered in getIntersections");
+                auto *split = static_cast<SplitNode *>(node);
+                std::array<size_t, 2> childIndices{};
+                Box::RaySlabs secondSlabs;
+                //slabs become the first child's in place
+                const size_t count = split->childIndicesForIntersection(origin, ray, inverseRay, slabs, childIndices, secondSlabs);
+                //children fetched second first, same build order as always for lazily built trees
+                //most leaves a ray passes are empty (cut off empty space), nothing to test in there, so skip them
+                if (count == 2) {
+                    TreeNode *second = split->getChildNodeRaw(childIndices[1]);
+                    if (!split->childIsEmptyLeaf(childIndices[1])) {
+                        stack[top++] = {second, secondSlabs};
+                    }
+                }
+                if (count > 0) {
+                    TreeNode *first = split->getChildNodeRaw(childIndices[0]);
+                    if (!split->childIsEmptyLeaf(childIndices[0])) {
+                        node = first;
+                        continue;
+                    }
+                }
             }
-            //if node is leaf then perform intersections with the shapes contained
-            else if (const auto leaf = std::dynamic_pointer_cast<LeafNode>(node)) {
-                LOG_DEBUG("KDTree: LeafNode with nodeId ", std::to_string(leaf->nodeId), " encountered in getIntersections");
-                leaf->getIntersections(origin, ray, intersections);
+            if (top == 0) {
+                break;
             }
-            queue.pop_front();
+            --top;
+            node = stack[top].node;
+            slabs = stack[top].slabs;
         }
         LOG_DEBUG("KDTree: getIntersections finished");
     }
 
     KDTree &KDTree::prebuildTree() {
         LOG_DEBUG("KDTree: prebuildTree called");
-        //queue for children of processed nodes
+        //root split outside the parallel region, otherwise its inner parallel loops are nested and get a team of 1.
+        //it's the most expensive split and would run on a single thread while the rest of the team idles.
+        const auto rootNode = getRootNode();
 #pragma omp parallel
         {
 #pragma omp single
             {
-                buildChildNodes(getRootNode());
+                buildChildNodes(rootNode.get());
             }
         }
         LOG_DEBUG("KDTree: prebuildTree finished");
@@ -167,16 +222,9 @@ namespace kdtree {
     }
 
     bool KDTree::rebuildTreeIfNeeded() {
-        std::shared_lock lock(nodeRegister.leafNodeMutex);
-        const bool rebuildTree = std::ranges::any_of(nodeRegister.leafNodes.cbegin(), nodeRegister.leafNodes.cend(), [](const auto &leafNodePtr) {
-            if (const auto leafNode = leafNodePtr.lock()) {
-                if (leafNode->needTreeRebuild()) {
-                    return true;
-                }
-            }
-            return false;
+        const bool rebuildTree = nodeRegister.anyLeafNode([](LeafNode &leafNode) {
+            return leafNode.needTreeRebuild();
         });
-        lock.unlock();
         if (!rebuildTree) {
             return false;
         }

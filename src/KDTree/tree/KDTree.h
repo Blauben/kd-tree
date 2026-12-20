@@ -125,7 +125,7 @@ namespace kdtree {
             : KDTree([&] {
                   std::vector<Vertex> converted{};
                   converted.reserve(vertices.size());
-                  for (const auto &v: vertices) converted.emplace_back(Vertex{static_cast<double>(v[0]), static_cast<double>(v[1]), static_cast<double>(v[2])});
+                  for (const auto &v: vertices) converted.emplace_back(toVertex(v));
                   return converted;
               }(),
                      shapes, algorithm, true) {
@@ -158,7 +158,7 @@ namespace kdtree {
         template<kdtree::VertexLike V>
             requires(!std::is_same_v<V, Vertex>)
         explicit KDTree(const std::vector<V> &particles, PlaneSelectionAlgorithm::Algorithm algorithm = PlaneSelectionAlgorithm::Algorithm::LOG)
-            : KDTree([&] { std::vector<Vertex> converted{}; converted.reserve(particles.size()); for (const auto &v: particles) converted.emplace_back(Vertex{static_cast<double>(v[0]), static_cast<double>(v[1]), static_cast<double>(v[2])}); return converted; }(), algorithm) {
+            : KDTree([&] { std::vector<Vertex> converted{}; converted.reserve(particles.size()); for (const auto &v: particles) converted.emplace_back(toVertex(v)); return converted; }(), algorithm) {
         }
 
         /**
@@ -205,7 +205,7 @@ namespace kdtree {
         KDTree(std::tuple<std::vector<V>, std::vector<IndexVector>> polySource,
                PlaneSelectionAlgorithm::Algorithm algorithm)
             : KDTree(std::tuple<std::vector<Vertex>, std::vector<IndexVector>>{
-                             [&] { auto &vec = std::get<0>(polySource); std::vector<Vertex> c; c.reserve(vec.size()); for (const auto &v: vec) c.emplace_back(Vertex{static_cast<double>(v[0]), static_cast<double>(v[1]), static_cast<double>(v[2])}); return c; }(),
+                             [&] { auto &vec = std::get<0>(polySource); std::vector<Vertex> c; c.reserve(vec.size()); for (const auto &v: vec) c.emplace_back(toVertex(v)); return c; }(),
                              std::get<1>(polySource)},
                      algorithm) {
         }
@@ -237,9 +237,7 @@ namespace kdtree {
          */
         template<kdtree::VertexLike V>
         void getIntersections(const V &origin, const V &ray, std::set<Vertex> &intersections) {
-            Vertex o{static_cast<double>(origin[0]), static_cast<double>(origin[1]), static_cast<double>(origin[2])};
-            Vertex r{static_cast<double>(ray[0]), static_cast<double>(ray[1]), static_cast<double>(ray[2])};
-            return getIntersections(o, r, intersections);
+            return getIntersections(toVertex(origin), toVertex(ray), intersections);
         }
 
         /**
@@ -255,9 +253,7 @@ namespace kdtree {
          */
         template<kdtree::VertexLike V>
         size_t countIntersections(const V &origin, const V &ray) {
-            Vertex o{static_cast<double>(origin[0]), static_cast<double>(origin[1]), static_cast<double>(origin[2])};
-            Vertex r{static_cast<double>(ray[0]), static_cast<double>(ray[1]), static_cast<double>(ray[2])};
-            return countIntersections(o, r);
+            return countIntersections(toVertex(origin), toVertex(ray));
         }
 
         /**

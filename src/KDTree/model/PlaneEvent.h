@@ -16,7 +16,6 @@ namespace kdtree {
      * Generated when traversing the vector of shapes and building their candidate planes.
      */
     struct PlaneEvent {
-        PlaneEventType type;
         /**
          * The candidate plane suggested by the shape included in this struct.
          */
@@ -25,6 +24,7 @@ namespace kdtree {
          * The index of the shape that generated this candidate plane.
          */
         unsigned int objIndex;
+        PlaneEventType type;
 
         PlaneEvent(PlaneEventType type, Plane plane, unsigned objIndex);
 
@@ -63,6 +63,8 @@ namespace kdtree {
 
     /**
      * Calculate the number of distinct geometryObjects encoded in the 'geometry' argument.
+     * For PlaneEvents this relies on every shape having exactly one starting or planar event per direction (what the
+     * event generators produce), so a list with a shape's events of one direction missing or doubled is miscounted.
      * @param geometry a collection of encoded GeometryObjects (indices or PlaneEvents)
      * @return the number of distinct geometryObjects
      */

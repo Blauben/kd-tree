@@ -387,6 +387,20 @@ namespace kdtree {
         auto referenceAlgorithm = PlaneSelectionAlgorithmFactory::create(referenceAlgorithmType);
         auto variantAlgorithm = PlaneSelectionAlgorithmFactory::create(algorithm);
 
+        // equal up to float noise, way tighter than any real difference between two planes
+        constexpr double tolerance = 1e-9;
+        const auto sameCost = [](const double one, const double two) {
+            return one == two || std::abs(one - two) <= tolerance * std::max(std::abs(one), std::abs(two));
+        };
+        const auto samePlane = [](const Plane &one, const Plane &two) {
+            return one.orientation == two.orientation &&
+                   std::abs(one.axisCoordinate - two.axisCoordinate) <= tolerance * std::max({1.0, std::abs(one.axisCoordinate), std::abs(two.axisCoordinate)});
+        };
+        // cost of the plane the tree picked, i.e. the reference algorithm on the node's own events
+        const auto splitNodeCost = [&referenceAlgorithm](const SplitNode &node) {
+            return std::get<1>(referenceAlgorithm->findPlane(*node._splitParam));
+        };
+
         std::deque<std::shared_ptr<TreeNode>> nodePtrQueue;
         nodePtrQueue.push_back(tree.getRootNode());
         while (!nodePtrQueue.empty()) {
@@ -401,16 +415,23 @@ namespace kdtree {
                 const auto optimalTriangleIndices = extractFaceIndicesFromVectors(std::move(optimalTriangles));
                 const auto variantTriangleIndices = extractFaceIndicesFromVectors(std::move(variantTriangles));
 
-                ASSERT_EQ(variantPlane, splitNodePtr->_plane) << "FATAL: test logic faulty";
-                EXPECT_EQ(optimalCost, variantCost) << "Plane cost check failed for node with id: " << splitNodePtr->nodeId << "; Algorithm: " << variantPlane << ", Optimal: " << optimalPlane << std::endl;
-                ASSERT_EQ(optimalPlane, variantPlane) << "Plane check failed for node with id: " << splitNodePtr->nodeId << "; " << variantPlane << " != " << optimalPlane << std::endl;
-
-                ASSERT_THAT(optimalTriangleIndices.first, UnorderedElementsAreArray(variantTriangleIndices.first))
-                        << "Triangle locality check (minFaces) failed for node with id: " << splitNodePtr->nodeId << std::endl
-                        << "Plane: " << optimalPlane;
-                ASSERT_THAT(optimalTriangleIndices.second, UnorderedElementsAreArray(variantTriangleIndices.second))
-                        << "Triangle locality check (maxFaces) failed for node with id: " << splitNodePtr->nodeId << std::endl
-                        << "Plane: " << optimalPlane;
+                // the algorithms work on differently built events (inherited vs. clipped from the faces), so costs and
+                // plane coordinates may differ by float noise. two different planes are fine if they're equally good,
+                // the builder breaks such ties itself but noise can still push one side over the tie tolerance.
+                ASSERT_TRUE(samePlane(variantPlane, splitNodePtr->_plane) || sameCost(splitNodeCost(*splitNodePtr), variantCost))
+                        << "FATAL: test logic faulty, the variant neither picks the tree's plane nor an equally good one; " << variantPlane << " != " << splitNodePtr->_plane;
+                EXPECT_TRUE(sameCost(optimalCost, variantCost)) << "Plane cost check failed for node with id: " << splitNodePtr->nodeId << "; Algorithm: " << variantPlane << " (" << variantCost << "), Optimal: " << optimalPlane << " (" << optimalCost << ")" << std::endl;
+                if (!samePlane(optimalPlane, variantPlane)) {
+                    // equally good but different plane, the triangle lists can't match then
+                    ASSERT_TRUE(sameCost(optimalCost, variantCost)) << "Plane check failed for node with id: " << splitNodePtr->nodeId << "; " << variantPlane << " != " << optimalPlane << std::endl;
+                } else {
+                    ASSERT_THAT(optimalTriangleIndices.first, UnorderedElementsAreArray(variantTriangleIndices.first))
+                            << "Triangle locality check (minFaces) failed for node with id: " << splitNodePtr->nodeId << std::endl
+                            << "Plane: " << optimalPlane;
+                    ASSERT_THAT(optimalTriangleIndices.second, UnorderedElementsAreArray(variantTriangleIndices.second))
+                            << "Triangle locality check (maxFaces) failed for node with id: " << splitNodePtr->nodeId << std::endl
+                            << "Plane: " << optimalPlane;
+                }
 
                 nodePtrQueue.push_back(splitNodePtr->getChildNode(0));
                 nodePtrQueue.push_back(splitNodePtr->getChildNode(1));
@@ -530,11 +551,11 @@ namespace kdtree {
     TEST_F(KDTreeTest, LeafNodeRegisterTest) {
         const std::string meshPath{"resources/Eros_scaled-1000"};
         KDTree tree{meshPath + ".node", meshPath + ".face"};
-        ASSERT_TRUE(tree.nodeRegister.leafNodes.empty());
+        ASSERT_EQ(tree.nodeRegister.leafNodeCount(), 0u);
         tree.prebuildTree();
-        ASSERT_FALSE(tree.nodeRegister.leafNodes.empty());
+        ASSERT_GT(tree.nodeRegister.leafNodeCount(), 0u);
         tree.rebuildTree();
-        ASSERT_TRUE(tree.nodeRegister.leafNodes.empty());
+        ASSERT_EQ(tree.nodeRegister.leafNodeCount(), 0u);
     }
 
     /**

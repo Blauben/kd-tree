@@ -10,7 +10,8 @@ namespace kdtree {
             return generateGeometrySubsets(events, optPlane.getOptimalPlane(), minSideChosen);
         };
         //init the OptPlane to evaluate generated planes
-        OptimalPlaneLogNSquared optPlane{splitParam, geoSubsetCallback};
+        //no locking, the sweep is serial and optPlane is local (see LogNPlane::findPlane)
+        OptimalPlaneLogNSquared optPlane{splitParam, geoSubsetCallback, /*useLocking=*/false};
         for (const auto dimension: ALL_DIRECTIONS) {
             splitParam.splitDirection = dimension;
             findPlaneForSingleDimension(optPlane);
@@ -23,7 +24,7 @@ namespace kdtree {
 
     void LogNSquaredPlane::findPlaneForSingleDimension(OptimalPlaneLogNSquared &optPlane) {
         const auto events = std::make_shared<PlaneEventVector>(generatePlaneEventsFromGeometry(optPlane.splitParam, {optPlane.splitParam.splitDirection}));
-        ShapeCounter shapeCounter{1, {0, countGeometryObjects(optPlane.splitParam.boundObjects), 0}};
+        ShapeCounter shapeCounter{1, {0, optPlane.splitParam.objectCount(), 0}};
         traversePlaneEvents(optPlane, events, shapeCounter);
     }
 

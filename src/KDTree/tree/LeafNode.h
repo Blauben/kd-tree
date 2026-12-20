@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <iosfwd>
 #include <memory>
@@ -41,7 +42,7 @@ namespace kdtree {
          * @param splitParam Parameters produced during the split that resulted in the creation of this node.
          * @param nodeId Unique Id given by the TreeNodeFactory.
          */
-        explicit LeafNode(const SplitParam &splitParam, size_t nodeId);
+        explicit LeafNode(SplitParam splitParam, size_t nodeId);
         LeafNode(const LeafNode &) = delete;
         LeafNode &operator=(const LeafNode &) = delete;
         LeafNode(LeafNode &&) noexcept = delete;
@@ -62,6 +63,13 @@ namespace kdtree {
         * @param intersections The set intersection points are added to.
         */
         void getIntersections(const Vertex &origin, const Vertex &ray, std::set<Vertex> &intersections);
+
+        /**
+         * Whether this leaf holds no shapes at all. Fixed at construction, so it's safe to ask while other threads
+         * query the leaf.
+         * @return true if the leaf is empty.
+         */
+        [[nodiscard]] bool isEmpty() const;
 
         /**
          * Returns the particles contained in this leaf node, each paired with its vertex index in the owning KDTree's vertex storage. Assumes the tree was built from single-vertex particle objects, e.g. via one of the particle-based {@link KDTree} constructors; behavior is undefined for shapes with more than one vertex (such as triangles).
@@ -92,7 +100,7 @@ namespace kdtree {
          * @return
          */
         static std::optional<Vertex> rayIntersectsTriangle(const Vertex &rayOrigin, const Vertex &rayVector,
-                                                           const std::vector<Vertex> &triangleVertices);
+                                                           const std::array<Vertex, 3> &triangleVertices);
 
         /**
          * Ray-Point intersection test. Also counts the intersection if the ray passes the point with distance smaller than a specified epsilon.
@@ -104,13 +112,8 @@ namespace kdtree {
         static std::optional<Vertex> rayIntersectsPoint(const Vertex &rayOrigin, const Vertex &rayVector, const Vertex &center);
 
         /**
-         * Converts the PlaneEvents in the _splitParam->boundObjects to GeometryObjects. Should be called before performing intersection tests if the node was created with PlaneEvents instead of GeometryObjects, which is the case for deeper levels of the tree to save memory during construction. The conversion is done lazily to save time during tree construction, since it is only needed for leaf nodes that are actually used for intersection tests.
+         * No shapes in this leaf, set in the constructor.
          */
-        void convertPlaneEventsToGeometry();
-
-        /**
-         * Flags set when _splitParam boundObjects are converted from PlaneEvents to shapes
-         */
-        std::once_flag _convertedToObjects;
+        bool _empty;
     };
 }// namespace kdtree

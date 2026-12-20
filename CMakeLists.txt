@@ -72,6 +72,9 @@ cmake_dependent_option(ENABLE_ITT_INSTRUMENTATION "Enable Intel ITT/VTune instru
         "BUILD_KD_TREE_TIME_MEASUREMENT" OFF)
 # Option to enable Include-What-You-Use warnings during compilation
 option(ENABLE_IWYU "Set to on to enable Include-What-You-Use warnings (Default: OFF)" OFF)
+# Link time optimization for the library in Release/RelWithDebInfo. Lots of tiny hot functions (comparators, box math,
+# counters) live in .cpp files, without LTO none of them get inlined across files
+option(KD_TREE_ENABLE_LTO "Enable link time optimization (IPO) for the library in optimized builds (Default: ON)" ON)
 
 IF (_LIBCPP_DISABLE_AVAILABILITY)
     message(STATUS "Disabling availability macros for libc++")

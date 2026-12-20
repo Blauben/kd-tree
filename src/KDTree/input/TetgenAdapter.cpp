@@ -13,6 +13,13 @@
 
 namespace kdtree {
 
+    TetgenAdapter::TetgenAdapter(std::vector<std::string> fileNames)
+        : _tetgenio{},
+          _fileNames{std::move(fileNames)},
+          _vertices{},
+          _faces{} {
+    }
+
     std::tuple<std::vector<Vertex>, const std::vector<IndexVector>> TetgenAdapter::getPolyhedralSource() {
         //1. Step: Read in from files
         for (const auto &fileName: _fileNames) {

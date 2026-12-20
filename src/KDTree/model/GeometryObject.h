@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <memory>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <thrust/iterator/transform_iterator.h>
@@ -37,7 +38,15 @@ namespace kdtree {
          * @param index The n-th node which to return
          * @return a vertex
          */
-        Vertex operator[](size_t index) const;
+        // inline + get_if: hot path in every ray test, std::visit + out-of-line call cost too much here
+        // in the header so it can get inlined
+        Vertex operator[](const size_t index) const {
+            const VertexHandle &handle = (*_vertices)[objVertices[index]];
+            if (const auto *ptr = std::get_if<const Vertex *>(&handle)) {
+                return **ptr;
+            }
+            return std::get<Vertex>(handle);
+        }
 
         /**
          * Get the indices of the corner vertices.
@@ -57,7 +66,8 @@ namespace kdtree {
     };
 
     /**
-        * An iterator transforming shape indices to vertices and returning both.
+        * An iterator transforming shape indices to their GeometryObject and returning both. Hands out a pointer
+        * instead of the vertices, copying them into a fresh vector per shape was a heap allocation per element.
         * This function returns a pair of transform iterators (first = begin(), second = end()).
         * @param begin begin iterator of the shape indice vector to transform.
         * @param end end iterator of the shape indice vector to transform.
@@ -67,8 +77,7 @@ namespace kdtree {
     [[nodiscard]] inline auto transformIterator(const std::vector<size_t>::const_iterator begin, const std::vector<size_t>::const_iterator end, const std::vector<GeometryObject> &geometryObjects) {
         //The offset must be captured by value to ensure its lifetime!
         const auto lambdaApplication = [&geometryObjects](size_t objIndex) {
-            const auto &object = geometryObjects[objIndex];
-            return std::make_pair(objIndex, object.getVertices());
+            return std::make_pair(objIndex, &geometryObjects[objIndex]);
         };
 
         auto first = thrust::make_transform_iterator(begin, lambdaApplication);

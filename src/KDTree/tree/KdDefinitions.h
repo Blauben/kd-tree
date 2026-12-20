@@ -19,6 +19,8 @@
 #include <thrust/execution_policy.h>
 #include <thrust/for_each.h>
 #include <thrust/tuple.h>
+#include <tuple>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -27,18 +29,36 @@
 namespace kdtree {
 
     /**
-     * Concept for a Vertex-like type: any indexed, sized container
-     * providing three elements convertible to double.
+     * Types whose size is known at compile time via std::tuple_size (std::array, std::tuple, ...).
      */
     template<typename T>
-    concept VertexLike = requires(T v) {
-        { v[0] } -> std::convertible_to<double>;
-        { v[1] } -> std::convertible_to<double>;
-        { v[2] } -> std::convertible_to<double>;
-    };
+    concept StaticallySized = requires { std::tuple_size<std::remove_cvref_t<T>>::value; };
+
+    /**
+     * Concept for a Vertex-like type: any indexed container with elements convertible to double.
+     * If the size is known at compile time it has to be {@link constants::DIMENSIONS}, so e.g. a std::array<float, 2>
+     * gets rejected right at the call instead of reading past its end. Runtime sized ones (std::vector) can't be checked.
+     */
+    template<typename T>
+    concept VertexLike = requires(const T &v, size_t i) {
+        { v[i] } -> std::convertible_to<double>;
+    } && (!StaticallySized<T> || std::tuple_size_v<std::remove_cvref_t<T>> == constants::DIMENSIONS);
 
     // Concrete internal vertex type used throughout the implementation
-    using Vertex = std::array<double, 3>;
+    using Vertex = std::array<double, constants::DIMENSIONS>;
+    static_assert(VertexLike<Vertex>);
+
+    /**
+     * Converts any VertexLike into a Vertex by static_casting the first DIMENSIONS coordinates to double.
+     * @param vertex The vertex to convert.
+     * @return the converted vertex.
+     */
+    template<VertexLike V>
+    [[nodiscard]] constexpr Vertex toVertex(const V &vertex) {
+        return [&vertex]<size_t... I>(std::index_sequence<I...>) {
+            return Vertex{static_cast<double>(vertex[I])...};
+        }(std::make_index_sequence<constants::DIMENSIONS>{});
+    }
 
     /**
      * Allow KDTree data to be dynamic or static to avoid dangling references.
@@ -67,11 +87,20 @@ namespace kdtree {
         Y = 1,
         Z = 2
     };
+    //enum names can't be generated from a constant, so at least yell when they drift apart
+    static_assert(static_cast<size_t>(Direction::Z) + 1 == constants::DIMENSIONS,
+                  "Direction needs exactly one enumerator per dimension (0 .. DIMENSIONS - 1)");
 
     /**
-     * A vector containing all directions.
+     * All directions in axis order, one per dimension.
      */
-    static const std::vector ALL_DIRECTIONS{Direction::X, Direction::Y, Direction::Z};
+    inline constexpr auto ALL_DIRECTIONS = [] {
+        std::array<Direction, constants::DIMENSIONS> directions{};
+        for (size_t axis = 0; axis < directions.size(); ++axis) {
+            directions[axis] = static_cast<Direction>(axis);
+        }
+        return directions;
+    }();
 
     /**
      * Overloads the output stream operator for Direction enum class.
@@ -87,18 +116,7 @@ namespace kdtree {
      * @param direction The direction to return the normal vector for.
      * @return The normal vector.
      */
-    inline Vertex normal(const Direction direction) {
-        switch (direction) {
-            case Direction::X:
-                return {1, 0, 0};
-            case Direction::Y:
-                return {0, 1, 0};
-            case Direction::Z:
-                return {0, 0, 1};
-            default:
-                throw std::invalid_argument{"Unknown Direction enum value used during normal fetching."};
-        }
-    }
+    Vertex normal(Direction direction);
 
     /**
      * A set that stores indices of the object vector in the KDTree. This effectively corresponds to a set of shapes. For performance purposes a std::vector is used instead of a std::set.
@@ -110,12 +128,6 @@ namespace kdtree {
      */
     template<size_t Number>
     using ObjectIndexVectors = std::array<std::unique_ptr<ObjectIndexVector>, Number>;
-
-    /**
-    * The distance to the tree's root from this node. Used to limit the depth and the size of the tree.
-    * @param nodeId The id of the node to determine the depth (distance to root node) of.
-    */
-    size_t recursionDepth(size_t nodeId);
 
     template<typename T>
     const Vertex &asVertex(const T &object) {
@@ -140,12 +152,12 @@ namespace kdtree {
     * @return the findings formatted in a pair of new elements. E.g <(0,0,0) , (1,1,1)> if the container {(0,0,1), (1,1,0)} is passed.
     */
     template<util::Container C>
-    std::pair<Vertex, Vertex> findMinMaxCoordinates(C elements)
+    std::pair<Vertex, Vertex> findMinMaxCoordinates(const C &elements)
         requires std::is_same_v<typename C::value_type, Vertex> || std::is_same_v<typename C::value_type, VertexHandle>
     {
         //return empty box centered at the origin if no vertices provided
         if (elements.empty()) {
-            return {Vertex{0, 0, 0}, Vertex{0, 0, 0}};
+            return {Vertex{}, Vertex{}};
         }
         //initialize values from the array -> even if only one vertex is provided the box is still correct without executing the loop.
         Vertex min = asVertex(elements[0]);

@@ -26,9 +26,15 @@ namespace kdtree::TreeNodeFactory {
     /**
         * Builds a new TreeNode for a KDTree. {@link KDTree}
         * @param splitParam Parameters for intersection testing and child node creation. {@link SplitParam}
-        * @param nodeId The unique id to be assigned to the newly created node. Follows the convention that the left child gets the id 2 * <current_id> + 1 and
-        * the right child 2 * <currrent_id> + 2.
+        * The node gets a unique id from the tree's NodeRegister, which simply counts up in creation order.
         * @return A shared pointer to the new TreeNode.
          */
-    std::shared_ptr<TreeNode> createTreeNode(const SplitParam &splitParam, size_t nodeId);
+    std::shared_ptr<TreeNode> createTreeNode(const SplitParam &splitParam);
+
+    /**
+     * Same as above, but takes over splitParam (and its shape/event list) instead of copying it.
+     * @param splitParam Parameters for intersection testing and child node creation. {@link SplitParam}
+     * @return A shared pointer to the new TreeNode.
+     */
+    std::shared_ptr<TreeNode> createTreeNode(SplitParam &&splitParam);
 }// namespace kdtree::TreeNodeFactory
